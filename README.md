@@ -1,6 +1,6 @@
 # expensi
 
-Splitwise-style expense tracker (Next.js). The PostgreSQL schema, analytics queries, stored functions and tests live in [`sql/`](sql/README.md).
+Splitwise-style expense tracker (Next.js). Live at **https://expensi.vercel.app**; every push to `main` deploys there automatically (Vercel + Neon Postgres). The PostgreSQL schema, analytics queries, stored functions and tests live in [`sql/`](sql/README.md).
 
 ## Running it
 
