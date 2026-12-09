@@ -56,7 +56,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isLoading, logout } = useAuth();
-  const { notifications, isReady } = useExpenses();
+  const { notifications, isReady, loadError, refresh } = useExpenses();
   const { theme, setTheme } = useTheme();
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
   const [isSettleUpOpen, setIsSettleUpOpen] = useState(false);
@@ -208,7 +208,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         )}
         <main className="mx-auto max-w-[1240px] px-4 pb-28 pt-4 sm:px-6 lg:px-10 lg:pb-12 lg:pt-8">
-          {!user || !isReady ? (
+          {user && !isReady && loadError ? (
+            <div role="alert" className="mx-auto mt-16 max-w-md rounded-[20px] bg-card p-6 text-center">
+              <p className="text-lg font-semibold">Your data did not load</p>
+              <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+              <Button className="mt-4" onClick={() => void refresh()}>
+                Try again
+              </Button>
+            </div>
+          ) : !user || !isReady ? (
             <div role="status" className="grid gap-4" aria-label="Loading your data">
               <div className="h-9 w-56 animate-pulse rounded-full bg-secondary" />
               <div className="h-40 animate-pulse rounded-[20px] bg-card" />

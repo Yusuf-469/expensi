@@ -73,9 +73,8 @@ export function ExpenseDetailDialog({ expenseId, onClose }: { expenseId: string 
                   <div className="mt-3 flex gap-2">
                     <Button
                       variant="destructive"
-                      onClick={() => {
-                        deleteExpense(e.id);
-                        close();
+                      onClick={async () => {
+                        if ((await deleteExpense(e.id)).ok) close();
                       }}
                     >
                       Delete expense

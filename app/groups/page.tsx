@@ -127,13 +127,18 @@ function CreateGroupDialog({ open, onOpenChange }: { open: boolean; onOpenChange
     onOpenChange(o);
   };
 
-  const submit = (e: React.FormEvent) => {
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 2) return setError("Give the group a name.");
     if (members.length === 0) return setError("Add at least one friend to the group.");
-    const id = addGroup(name.trim(), type, members);
+    setBusy(true);
+    const res = await addGroup(name.trim(), type, members);
+    setBusy(false);
+    if (!res.ok) return setError(res.error);
     close(false);
-    if (id) router.push(`/groups/${id}`);
+    if (res.id) router.push(`/groups/${res.id}`);
   };
 
   return (
@@ -206,7 +211,7 @@ function CreateGroupDialog({ open, onOpenChange }: { open: boolean; onOpenChange
             <Button type="button" variant="outline" onClick={() => close(false)}>
               Cancel
             </Button>
-            <Button type="submit">Create group</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create group"}</Button>
           </div>
         </form>
       </DialogContent>

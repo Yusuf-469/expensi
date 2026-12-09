@@ -16,7 +16,7 @@ import { useToast } from "@/components/expensi/ToastProvider";
 import { useAuth } from "@/contexts/AuthContext";
 import { useExpenses } from "@/contexts/ExpenseContext";
 import type { Friend, User } from "@/types";
-import { formatMoneyShort, generateId } from "@/lib/utils";
+import { formatMoneyShort } from "@/lib/utils";
 
 export default function FriendsPage() {
   return (
@@ -154,9 +154,8 @@ function FriendsScreen() {
                 </Button>
                 <Button
                   variant="destructive"
-                  onClick={() => {
-                    removeFriend(removing.friendId);
-                    setRemoving(null);
+                  onClick={async () => {
+                    if ((await removeFriend(removing.friendId)).ok) setRemoving(null);
                   }}
                 >
                   Remove
@@ -195,21 +194,12 @@ function AddFriendDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     if (addr === user?.email) return setError("That is your own email.");
     if (friends.some((f) => f.friend.email === addr)) return setError("They are already in your friends list.");
 
+    // The server links a registered person, or keeps someone without an account as your contact.
     setBusy(true);
-    const res = await fetch(`/api/users/lookup?email=${encodeURIComponent(addr)}`).catch(() => null);
+    const res = await addFriend(addr, name);
     setBusy(false);
-    let friend: User | null = null;
-    if (res?.ok) {
-      friend = (await res.json()).user as User;
-    } else if (res?.status === 404) {
-      // Not on Expensi: keep them as a contact so bills can still be split with them.
-      if (name.trim().length < 2) return setError("They are not on Expensi yet. Add their name to keep them as a contact.");
-      friend = { id: `contact-${generateId()}`, name: name.trim(), email: addr, defaultCurrency: user!.defaultCurrency, createdAt: new Date().toISOString() };
-    } else {
-      const data = res ? await res.json().catch(() => ({})) : {};
-      return setError(data.error ?? "Could not reach the server. Try again.");
-    }
-    if (addFriend(friend)) close(false);
+    if (res.ok) close(false);
+    else setError(res.error);
   };
 
   return (

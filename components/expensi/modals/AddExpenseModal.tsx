@@ -62,6 +62,7 @@ function ExpenseForm({ onOpenChange, groupId, friendId, expense }: AddExpenseMod
   const [frequency, setFrequency] = useState<NonNullable<Expense["recurringFrequency"]>>(expense?.recurringFrequency ?? "monthly");
   const [notes, setNotes] = useState(expense?.notes ?? "");
   const [touched, setTouched] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   // Who can be part of this expense: the group's members, or you and your friends.
   const candidates = useMemo(() => {
@@ -108,10 +109,10 @@ function ExpenseForm({ onOpenChange, groupId, friendId, expense }: AddExpenseMod
     splitError,
   ].filter(Boolean) as string[];
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (problems.length) return;
+    if (problems.length || saving) return;
     const data = {
       description: description.trim(),
       amount: Math.round(amountNum * 100) / 100,
@@ -126,9 +127,10 @@ function ExpenseForm({ onOpenChange, groupId, friendId, expense }: AddExpenseMod
       date: new Date(`${date}T12:00:00`).toISOString(),
       notes: notes.trim() || undefined,
     };
-    if (expense) updateExpense(expense.id, data);
-    else addExpense(data);
-    onOpenChange(false);
+    setSaving(true);
+    const res = expense ? await updateExpense(expense.id, data) : await addExpense(data);
+    setSaving(false);
+    if (res.ok) onOpenChange(false);
   };
 
   const inputLabel = method === "exact" ? currency : method === "percentage" ? "%" : "shares";
@@ -334,7 +336,7 @@ function ExpenseForm({ onOpenChange, groupId, friendId, expense }: AddExpenseMod
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="submit">{expense ? "Save changes" : "Add expense"}</Button>
+          <Button type="submit" disabled={saving}>{saving ? "Saving…" : expense ? "Save changes" : "Add expense"}</Button>
         </div>
       </form>
     </>

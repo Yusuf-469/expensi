@@ -100,10 +100,6 @@ function AccountScreen() {
   const removeAccount = async () => {
     const res = await deleteAccount();
     if (!res.ok) return setDeleteMsg(res.error);
-    // Remove this account's data from this browser too.
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith(`expensi:${me.id}:`))
-      .forEach((k) => localStorage.removeItem(k));
     router.push("/");
   };
 
@@ -208,7 +204,7 @@ function AccountScreen() {
             </div>
             <div className="rounded-[14px] bg-destructive/5 p-4">
               <p className="font-semibold">Delete account</p>
-              <p className="mt-1 text-sm text-muted-foreground">Your login is removed and this browser&apos;s copy of your data is wiped. Type DELETE to confirm.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Your login, email and friends list are removed. Bills you shared stay in other people&apos;s history under &ldquo;Deleted user&rdquo;. Type DELETE to confirm.</p>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <Input aria-label="Type DELETE to confirm" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} className="sm:max-w-[200px]" />
                 <Button variant="destructive" disabled={confirmText !== "DELETE"} onClick={removeAccount}>

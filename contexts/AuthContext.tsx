@@ -2,7 +2,6 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { CurrencyCode, User } from '../types';
-import { buildDemoData } from '../lib/demoData';
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -77,17 +76,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const startDemo = useCallback(async () => {
     const { ok, data } = await call('/api/auth/demo', 'POST');
-    if (ok && data.user) {
-      // Fill the demo account's storage before the app reads it.
-      const seed = buildDemoData(data.user);
-      for (const [name, value] of Object.entries(seed)) {
-        try {
-          window.localStorage.setItem(`expensi:${data.user.id}:${name}`, JSON.stringify(value));
-        } catch {
-          // storage blocked: the demo still works, just empty
-        }
-      }
-    }
     return finish(ok, data);
   }, [finish]);
 

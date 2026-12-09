@@ -61,11 +61,11 @@ const FAQ = [
   },
   {
     q: "Do friends need an account?",
-    a: "No. Add them by name and email and they are kept as a contact. If they sign up later, add them again by email to link their account.",
+    a: "No. Add them by name and email and they are kept as your private contact. When they sign up with that email, their account takes over everything you split with them, automatically.",
   },
   {
     q: "Where is my data kept?",
-    a: "Your account and password are kept on the server, with the password stored only as a salted scrypt hash. Your groups and expenses are currently stored in your own browser, so they do not yet sync between devices. You can download all of it as a file from Account settings.",
+    a: "In a PostgreSQL database on our server. Passwords are stored only as salted scrypt hashes. Your groups and bills sync to every device you log in on, and the people in a group see the same bills. You can download all of your data from Account settings.",
   },
   {
     q: "What does the demo do?",

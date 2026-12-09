@@ -49,6 +49,7 @@ function SettleForm({ onOpenChange, personId, groupId }: SettleUpModalProps) {
   const [method, setMethod] = useState<Settlement["method"]>("upi");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   // Negative balance: you owe them, so you pay. Positive: they owe you, so you record their payment.
   const youPay = balance < 0;
@@ -60,13 +61,14 @@ function SettleForm({ onOpenChange, personId, groupId }: SettleUpModalProps) {
     setError(null);
   };
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const n = Math.round(Number(amount) * 100) / 100;
     if (!who) return setError("Choose who you are settling with.");
     if (!(n > 0)) return setError("Enter an amount above zero.");
     if (n - Math.abs(balance) > 0.005) return setError(`That is more than the ${formatCurrency(Math.abs(balance), currency)} outstanding.`);
-    addSettlement({
+    setSaving(true);
+    const res = await addSettlement({
       fromUserId: youPay ? user!.id : who,
       toUserId: youPay ? who : user!.id,
       amount: n,
@@ -75,7 +77,9 @@ function SettleForm({ onOpenChange, personId, groupId }: SettleUpModalProps) {
       groupId,
       notes: notes.trim() || undefined,
     });
-    onOpenChange(false);
+    setSaving(false);
+    if (res.ok) onOpenChange(false);
+    else setError(res.error);
   };
 
   return (
@@ -159,7 +163,7 @@ function SettleForm({ onOpenChange, personId, groupId }: SettleUpModalProps) {
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">Record payment</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Record payment"}</Button>
           </div>
         </form>
       )}

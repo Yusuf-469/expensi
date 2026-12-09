@@ -251,11 +251,10 @@ function GroupSettingsDialog({
 
         <form
           className="grid gap-4"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (name.trim().length < 2) return setNote("Give the group a name.");
-            updateGroup(group.id, { name: name.trim(), type });
-            onOpenChange(false);
+            if ((await updateGroup(group.id, { name: name.trim(), type })).ok) onOpenChange(false);
           }}
         >
           <div className="grid gap-2">
@@ -294,12 +293,13 @@ function GroupSettingsDialog({
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => {
+                      onClick={async () => {
                         if (Math.abs(b) >= 0.01) {
                           setNote(`${m.user.name} has an open balance of ${formatMoneyShort(Math.abs(b), user!.defaultCurrency)} here. Settle it before removing them.`);
                           return;
                         }
-                        removeGroupMember(group.id, m.userId);
+                        const res = await removeGroupMember(group.id, m.userId);
+                        if (!res.ok) setNote(res.error);
                       }}
                     >
                       Remove
@@ -315,7 +315,7 @@ function GroupSettingsDialog({
                 <button
                   key={f.friendId}
                   type="button"
-                  onClick={() => addGroupMember(group.id, f.friend)}
+                  onClick={() => addGroupMember(group.id, f.friendId)}
                   className="inline-flex h-10 items-center gap-2 rounded-full bg-secondary pl-1 pr-3.5 text-sm font-medium text-muted-foreground hover:text-foreground"
                 >
                   <PersonAvatar id={f.friendId} name={f.friend.name} size="sm" className="size-8" />
@@ -339,8 +339,8 @@ function GroupSettingsDialog({
             <div className="mt-3 flex gap-2">
               <Button
                 variant="destructive"
-                onClick={() => {
-                  deleteGroup(group.id);
+                onClick={async () => {
+                  if (!(await deleteGroup(group.id)).ok) return;
                   onOpenChange(false);
                   router.push("/groups");
                 }}
