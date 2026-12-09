@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -21,6 +21,7 @@ import {
   Moon,
   Monitor,
   BarChart3,
+  Database,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -50,6 +51,7 @@ const navItems = [
   { name: "Groups", href: "/groups", icon: FolderOpen },
   { name: "Analytics", href: "/analytics", icon: BarChart3 },
   { name: "Activity", href: "/activity", icon: Bell },
+  { name: "SQL Lab", href: "/sql-lab", icon: Database },
 ];
 
 interface AppLayoutProps {
@@ -63,6 +65,10 @@ export function AppLayout({ children }: AppLayoutProps) {
   const { balances, notifications } = useExpenses();
   const { theme, setTheme, resolvedTheme } = useTheme();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // On phones and small tablets the sidebar would cover the page, so start with it closed.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 1023px)").matches) setIsSidebarOpen(false);
+  }, []);
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
   const [isSettleUpOpen, setIsSettleUpOpen] = useState(false);
 
@@ -250,7 +256,7 @@ export function AppLayout({ children }: AppLayoutProps) {
 
       {/* Main Content */}
       <div
-        className={`flex-1 transition-all duration-300 ${
+        className={`flex-1 min-w-0 transition-all duration-300 ${
           isSidebarOpen ? "ml-[280px]" : "ml-0"
         }`}
       >

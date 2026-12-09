@@ -1,0 +1,87 @@
+[
+ {
+  "id": "Q1",
+  "title": "group balances",
+  "sql": "SELECT g.name AS \"group\", u.name AS member,\n       b.paid, b.owed, b.settled_out, b.settled_in, b.net_balance\nFROM v_group_balances b\nJOIN groups g ON g.id = b.group_id\nJOIN users  u ON u.id = b.user_id\nORDER BY g.id, b.net_balance DESC;"
+ },
+ {
+  "id": "Q1b",
+  "title": "per-group balances sum to zero (expect 0.00 everywhere)",
+  "sql": "SELECT group_id, SUM(net_balance) AS should_be_zero\nFROM v_group_balances GROUP BY group_id ORDER BY group_id;"
+ },
+ {
+  "id": "Q2",
+  "title": "pairwise net debt in Chennai Flat 4B",
+  "sql": "WITH raw AS (                       -- debtor owes payer for every split row\n    SELECT s.user_id AS debtor, e.paid_by AS creditor, SUM(s.amount) AS amt\n    FROM expense_splits s JOIN expenses e ON e.id = s.expense_id\n    WHERE e.group_id = 1 AND s.user_id <> e.paid_by\n    GROUP BY s.user_id, e.paid_by\n    UNION ALL                       -- settlements reduce the debt (reverse direction)\n    SELECT to_user, from_user, SUM(amount)\n    FROM settlements WHERE group_id = 1 GROUP BY to_user, from_user\n), netted AS (\n    SELECT LEAST(debtor, creditor)    AS a,\n           GREATEST(debtor, creditor) AS b,\n           SUM(CASE WHEN debtor < creditor THEN amt ELSE -amt END) AS a_owes_b\n    FROM raw GROUP BY 1,2\n)\nSELECT CASE WHEN a_owes_b > 0 THEN ua.name ELSE ub.name END AS debtor,\n       CASE WHEN a_owes_b > 0 THEN ub.name ELSE ua.name END AS creditor,\n       ABS(a_owes_b) AS amount\nFROM netted n JOIN users ua ON ua.id = n.a JOIN users ub ON ub.id = n.b\nWHERE a_owes_b <> 0\nORDER BY amount DESC;"
+ },
+ {
+  "id": "Q3",
+  "title": "monthly spend by category with MoM %",
+  "sql": "WITH monthly AS (\n    SELECT date_trunc('month', e.expense_date)::date AS month,\n           c.name AS category, SUM(e.amount) AS spend\n    FROM expenses e JOIN categories c ON c.id = e.category_id\n    GROUP BY 1,2\n)\nSELECT month, category, spend,\n       LAG(spend) OVER w AS prev_month,\n       ROUND(100.0 * (spend - LAG(spend) OVER w) / NULLIF(LAG(spend) OVER w,0), 1) AS mom_pct\nFROM monthly\nWINDOW w AS (PARTITION BY category ORDER BY month)\nORDER BY category, month;"
+ },
+ {
+  "id": "Q4",
+  "title": "top 3 payers in each group",
+  "sql": "SELECT * FROM (\n    SELECT g.name AS \"group\", u.name AS payer,\n           COUNT(*) AS expenses_paid, SUM(e.amount) AS total_paid,\n           RANK() OVER (PARTITION BY g.id ORDER BY SUM(e.amount) DESC) AS rnk\n    FROM expenses e\n    JOIN groups g ON g.id = e.group_id\n    JOIN users  u ON u.id = e.paid_by\n    GROUP BY g.id, g.name, u.id, u.name\n) t WHERE rnk <= 3 ORDER BY \"group\", rnk;"
+ },
+ {
+  "id": "Q5",
+  "title": "Goa trip cumulative + 7-day moving average (first 10 days)",
+  "sql": "WITH daily AS (\n    SELECT expense_date, SUM(amount) AS day_total\n    FROM expenses WHERE group_id = 2 GROUP BY expense_date\n)\nSELECT expense_date, day_total,\n       SUM(day_total) OVER (ORDER BY expense_date) AS running_total,\n       ROUND(AVG(day_total) OVER (ORDER BY expense_date\n             RANGE BETWEEN INTERVAL '6 days' PRECEDING AND CURRENT ROW), 2) AS moving_avg_7d\nFROM daily ORDER BY expense_date LIMIT 10;"
+ },
+ {
+  "id": "Q6",
+  "title": "category share of total spend",
+  "sql": "SELECT c.name AS category, SUM(e.amount) AS spend,\n       ROUND(100 * SUM(e.amount) / SUM(SUM(e.amount)) OVER (), 1) AS pct_of_total\nFROM expenses e JOIN categories c ON c.id = e.category_id\nGROUP BY c.name ORDER BY spend DESC;"
+ },
+ {
+  "id": "Q7",
+  "title": "personal share of spend by category (what each person actually consumed)",
+  "sql": "SELECT u.name,\n       SUM(s.amount) FILTER (WHERE c.name = 'Food')          AS food,\n       SUM(s.amount) FILTER (WHERE c.name = 'Travel')        AS travel,\n       SUM(s.amount) FILTER (WHERE c.name = 'Rent')          AS rent,\n       SUM(s.amount) FILTER (WHERE c.name = 'Utilities')     AS utilities,\n       SUM(s.amount) FILTER (WHERE c.name = 'Entertainment') AS entertainment,\n       SUM(s.amount)                                         AS total\nFROM expense_splits s\nJOIN expenses   e ON e.id = s.expense_id\nJOIN categories c ON c.id = e.category_id\nJOIN users      u ON u.id = s.user_id\nGROUP BY u.name ORDER BY total DESC;"
+ },
+ {
+  "id": "Q8",
+  "title": "five biggest expenses and % of group total",
+  "sql": "SELECT g.name AS \"group\", e.description, e.amount,\n       ROUND(100 * e.amount / SUM(e.amount) OVER (PARTITION BY e.group_id), 2) AS pct_of_group\nFROM expenses e JOIN groups g ON g.id = e.group_id\nORDER BY e.amount DESC LIMIT 5;"
+ },
+ {
+  "id": "Q9",
+  "title": "users with no activity in the last 30 days of data",
+  "sql": "SELECT u.id, u.name\nFROM users u\nWHERE NOT EXISTS (\n    SELECT 1 FROM expense_splits s JOIN expenses e ON e.id = s.expense_id\n    WHERE s.user_id = u.id\n      AND e.expense_date > (SELECT MAX(expense_date) FROM expenses) - 30)\nORDER BY u.id;"
+ },
+ {
+  "id": "Q10",
+  "title": "latest occurrence of each recurring expense type + next due date",
+  "sql": "SELECT DISTINCT ON (g.id, regexp_replace(e.description, ' #\\d+$', ''))\n       g.name AS \"group\",\n       regexp_replace(e.description, ' #\\d+$', '') AS expense,\n       e.expense_date AS last_date,\n       CASE e.recurring_frequency\n            WHEN 'daily'   THEN e.expense_date + 1\n            WHEN 'weekly'  THEN e.expense_date + 7\n            WHEN 'monthly' THEN (e.expense_date + INTERVAL '1 month')::date\n            WHEN 'yearly'  THEN (e.expense_date + INTERVAL '1 year')::date\n       END AS next_due\nFROM expenses e JOIN groups g ON g.id = e.group_id\nWHERE e.is_recurring\nORDER BY g.id, regexp_replace(e.description, ' #\\d+$', ''), e.expense_date DESC;"
+ },
+ {
+  "id": "Q11",
+  "title": "median / p90 expense per category",
+  "sql": "SELECT c.name AS category, COUNT(*) AS n,\n       ROUND(AVG(e.amount),2)                                         AS mean,\n       ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY e.amount)::numeric,2) AS median,\n       ROUND(percentile_cont(0.9) WITHIN GROUP (ORDER BY e.amount)::numeric,2) AS p90\nFROM expenses e JOIN categories c ON c.id = e.category_id\nGROUP BY c.name ORDER BY n DESC;"
+ },
+ {
+  "id": "Q12",
+  "title": "friend suggestions for Aryan (user 3) ranked by mutual friends",
+  "sql": "WITH edges AS (\n    SELECT user_id AS a, friend_id AS b FROM friendships WHERE status = 'accepted'\n    UNION ALL\n    SELECT friend_id, user_id          FROM friendships WHERE status = 'accepted'\n)\nSELECT u.name AS suggestion, COUNT(*) AS mutual_friends\nFROM edges f1\nJOIN edges f2 ON f2.a = f1.b AND f2.b <> f1.a\nJOIN users u  ON u.id = f2.b\nWHERE f1.a = 3\n  AND f2.b <> 3\n  AND NOT EXISTS (SELECT 1 FROM edges x WHERE x.a = 3 AND x.b = f2.b)\nGROUP BY u.name ORDER BY mutual_friends DESC, u.name;"
+ },
+ {
+  "id": "Q13",
+  "title": "gap-filled monthly totals for Chennai Flat 4B",
+  "sql": "SELECT to_char(m, 'Mon YYYY') AS month, COALESCE(SUM(e.amount),0) AS spend, COUNT(e.id) AS expenses\nFROM generate_series('2026-01-01'::date, '2026-06-01', '1 month') AS m\nLEFT JOIN expenses e ON e.group_id = 1 AND date_trunc('month', e.expense_date) = m\nGROUP BY m ORDER BY m;"
+ },
+ {
+  "id": "Q14a",
+  "title": "expenses whose splits do not add up (expect 0 rows)",
+  "sql": "SELECT e.id, e.amount, SUM(s.amount) AS split_total\nFROM expenses e JOIN expense_splits s ON s.expense_id = e.id\nGROUP BY e.id, e.amount HAVING e.amount <> SUM(s.amount);"
+ },
+ {
+  "id": "Q14b",
+  "title": "expenses with no splits (expect 0 rows)",
+  "sql": "SELECT e.id FROM expenses e LEFT JOIN expense_splits s ON s.expense_id = e.id WHERE s.expense_id IS NULL;"
+ },
+ {
+  "id": "Q14c",
+  "title": "split holders who are not group members (expect 0 rows)",
+  "sql": "SELECT s.expense_id, s.user_id\nFROM expense_splits s JOIN expenses e ON e.id = s.expense_id\nWHERE e.group_id IS NOT NULL\n  AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = e.group_id AND gm.user_id = s.user_id);"
+ }
+]

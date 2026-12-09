@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // PGlite (Postgres compiled to WebAssembly) only runs in the browser, so keep it out of the server bundle.
+  serverExternalPackages: ["@electric-sql/pglite"],
 };
 
 export default nextConfig;
