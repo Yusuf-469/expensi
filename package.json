@@ -7,7 +7,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/money.test.ts",
+    "test": "node --test tests/money.test.ts tests/connection.test.ts",
     "test:api": "node tests/api.integration.mjs"
   },
   "dependencies": {

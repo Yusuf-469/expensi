@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { AuthProvider } from "../contexts/AuthContext";
 import { ExpenseProvider } from "../contexts/ExpenseContext";
 import { ThemeProvider } from "../components/expensi/ThemeProvider";
 import { ToastProvider } from "../components/expensi/ToastProvider";
 
-const manrope = Manrope({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-manrope", display: "swap" });
+// Self-hosted (SIL Open Font License) so builds never depend on reaching Google Fonts.
+const manrope = localFont({ src: "./fonts/manrope-latin.woff2", weight: "400 700", variable: "--font-manrope", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Expensi: split bills and settle up",

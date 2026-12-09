@@ -1,5 +1,6 @@
 import path from "node:path";
 import { SCHEMA } from "./schema";
+import { isConnectionError } from "./connectionError";
 
 /**
  * One tiny interface over two engines:
@@ -22,23 +23,49 @@ async function connectPg(url: string): Promise<Engine> {
     max: Number(process.env.DATABASE_POOL_MAX ?? 5),
     // Hosted Postgres (Neon, Supabase, RDS) needs TLS; set DATABASE_SSL=false for a local server.
     ssl: process.env.DATABASE_SSL === "false" ? false : { rejectUnauthorized: process.env.DATABASE_SSL_STRICT !== "false" },
+    // Serverless functions freeze between requests and Neon closes idle connections when it suspends,
+    // so keep connections short-lived and fail fast instead of hanging.
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    maxLifetimeSeconds: 60,
   });
+  // A pooled connection the server closed emits 'error'; unhandled, it would crash the function.
+  pool.on("error", (err) => console.warn("[expensi] idle database connection dropped:", err.message));
+
   const run = async <T,>(c: { query: (s: string, p?: unknown[]) => Promise<{ rows: unknown[] }> }, sql: string, params?: unknown[]) =>
     (await c.query(sql, params)).rows as T[];
+
   return {
-    query: (sql, params) => run(pool, sql, params),
+    async query(sql, params) {
+      try {
+        return await run(pool, sql, params);
+      } catch (e) {
+        if (!isConnectionError(e)) throw e;
+        return run(pool, sql, params); // the stale connection is gone; one retry on a fresh one
+      }
+    },
     async tx(fn) {
-      const client = await pool.connect();
+      // Retry only while opening the transaction: nothing has been written yet, so it is safe.
+      let client = await pool.connect();
       try {
         await client.query("BEGIN");
+      } catch (e) {
+        client.release(true);
+        if (!isConnectionError(e)) throw e;
+        client = await pool.connect();
+        await client.query("BEGIN");
+      }
+      let broken: Error | undefined;
+      try {
         const out = await fn({ query: (sql, params) => run(client, sql, params) });
         await client.query("COMMIT");
         return out;
       } catch (e) {
+        if (isConnectionError(e)) broken = e as Error;
         await client.query("ROLLBACK").catch(() => undefined);
         throw e;
       } finally {
-        client.release();
+        client.release(broken); // a broken connection is destroyed, not returned to the pool
       }
     },
   };
