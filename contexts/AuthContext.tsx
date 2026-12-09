@@ -1,135 +1,135 @@
 'use client';
 
-import React, { createContext, useContext, useCallback } from 'react';
-import { User, CurrencyCode } from '../types';
-import { useLocalStorage } from '../lib/hooks/useLocalStorage';
-import { generateId } from '../lib/utils';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { CurrencyCode, User } from '../types';
+import { buildDemoData } from '../lib/demoData';
+
+type Result = { ok: true } | { ok: false; error: string };
 
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<boolean>;
-  signup: (name: string, email: string, password: string, currency?: CurrencyCode) => Promise<boolean>;
-  logout: () => void;
-  updateUser: (updates: Partial<User>) => void;
+  isLoading: boolean;
+  login: (email: string, password: string) => Promise<Result>;
+  signup: (name: string, email: string, password: string, currency?: CurrencyCode) => Promise<Result>;
+  startDemo: () => Promise<Result>;
+  upgradeDemo: (name: string, email: string, password: string) => Promise<Result>;
+  logout: () => Promise<void>;
+  updateUser: (updates: Partial<Pick<User, 'name' | 'phone' | 'defaultCurrency'>>) => Promise<Result>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<Result>;
+  deleteAccount: () => Promise<Result>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-// Demo users for testing
-const DEMO_USERS: User[] = [
-  {
-    id: 'user-1',
-    name: 'John Doe',
-    email: 'john@example.com',
-    avatar: '',
-    defaultCurrency: 'USD',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'user-2',
-    name: 'Jane Smith',
-    email: 'jane@example.com',
-    avatar: '',
-    defaultCurrency: 'USD',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'user-3',
-    name: 'Mike Johnson',
-    email: 'mike@example.com',
-    avatar: '',
-    defaultCurrency: 'EUR',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'user-4',
-    name: 'Sarah Williams',
-    email: 'sarah@example.com',
-    avatar: '',
-    defaultCurrency: 'GBP',
-    createdAt: new Date().toISOString(),
-  },
-];
+async function call(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: { user?: User | null; error?: string } }> {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, data };
+  } catch {
+    return { ok: false, data: { error: 'Could not reach the server. Check your connection and try again.' } };
+  }
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useLocalStorage<User | null>('expensi_user', null);
-  const [users, setUsers] = useLocalStorage<User[]>('expensi_users', DEMO_USERS);
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const isAuthenticated = !!user;
-
-  const login = useCallback(async (email: string, password: string): Promise<boolean> => {
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 500));
-    
-    const foundUser = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (foundUser) {
-      setUser(foundUser);
-      return true;
-    }
-    
-    // For demo: accept any password for demo users
-    const demoUser = DEMO_USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (demoUser) {
-      setUser(demoUser);
-      if (!users.find(u => u.id === demoUser.id)) {
-        setUsers(prev => [...prev, demoUser]);
-      }
-      return true;
-    }
-    
-    return false;
-  }, [users, setUser, setUsers]);
-
-  const signup = useCallback(async (
-    name: string, 
-    email: string, 
-    password: string,
-    currency: CurrencyCode = 'USD'
-  ): Promise<boolean> => {
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 500));
-    
-    // Check if user already exists
-    if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-      return false;
-    }
-    
-    const newUser: User = {
-      id: generateId(),
-      name,
-      email,
-      avatar: '',
-      defaultCurrency: currency,
-      createdAt: new Date().toISOString(),
+  useEffect(() => {
+    let alive = true;
+    call('/api/auth/me', 'GET').then(({ ok, data }) => {
+      if (!alive) return;
+      setUser(ok ? data.user ?? null : null);
+      setIsLoading(false);
+    });
+    return () => {
+      alive = false;
     };
-    
-    setUsers(prev => [...prev, newUser]);
-    setUser(newUser);
-    return true;
-  }, [users, setUser, setUsers]);
+  }, []);
 
-  const logout = useCallback(() => {
-    setUser(null);
-  }, [setUser]);
+  const finish = useCallback((ok: boolean, data: { user?: User | null; error?: string }): Result => {
+    if (!ok) return { ok: false, error: data.error ?? 'Something went wrong. Try again.' };
+    if (data.user) setUser(data.user);
+    return { ok: true };
+  }, []);
 
-  const updateUser = useCallback((updates: Partial<User>) => {
-    if (user) {
-      const updatedUser = { ...user, ...updates };
-      setUser(updatedUser);
-      setUsers(prev => prev.map(u => u.id === user.id ? updatedUser : u));
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const { ok, data } = await call('/api/auth/login', 'POST', { email, password });
+      return finish(ok, data);
+    },
+    [finish],
+  );
+
+  const signup = useCallback(
+    async (name: string, email: string, password: string, currency: CurrencyCode = 'INR') => {
+      const { ok, data } = await call('/api/auth/signup', 'POST', { name, email, password, currency });
+      return finish(ok, data);
+    },
+    [finish],
+  );
+
+  const startDemo = useCallback(async () => {
+    const { ok, data } = await call('/api/auth/demo', 'POST');
+    if (ok && data.user) {
+      // Fill the demo account's storage before the app reads it.
+      const seed = buildDemoData(data.user);
+      for (const [name, value] of Object.entries(seed)) {
+        try {
+          window.localStorage.setItem(`expensi:${data.user.id}:${name}`, JSON.stringify(value));
+        } catch {
+          // storage blocked: the demo still works, just empty
+        }
+      }
     }
-  }, [user, setUser, setUsers]);
+    return finish(ok, data);
+  }, [finish]);
+
+  const upgradeDemo = useCallback(
+    async (name: string, email: string, password: string) => {
+      const { ok, data } = await call('/api/auth/upgrade', 'POST', { name, email, password });
+      return finish(ok, data);
+    },
+    [finish],
+  );
+
+  const logout = useCallback(async () => {
+    await call('/api/auth/logout', 'POST');
+    setUser(null);
+  }, []);
+
+  const updateUser = useCallback(
+    async (updates: Partial<Pick<User, 'name' | 'phone' | 'defaultCurrency'>>) => {
+      const { ok, data } = await call('/api/auth/me', 'PATCH', updates);
+      return finish(ok, data);
+    },
+    [finish],
+  );
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const { ok, data } = await call('/api/auth/password', 'POST', { currentPassword, newPassword });
+      return finish(ok, data);
+    },
+    [finish],
+  );
+
+  const deleteAccount = useCallback(async () => {
+    const { ok, data } = await call('/api/auth/me', 'DELETE');
+    if (ok) setUser(null);
+    return finish(ok, data);
+  }, [finish]);
 
   return (
-    <AuthContext.Provider value={{
-      user,
-      isAuthenticated,
-      login,
-      signup,
-      logout,
-      updateUser,
-    }}>
+    <AuthContext.Provider
+      value={{ user, isAuthenticated: !!user, isLoading, login, signup, startDemo, upgradeDemo, logout, updateUser, changePassword, deleteAccount }}
+    >
       {children}
     </AuthContext.Provider>
   );

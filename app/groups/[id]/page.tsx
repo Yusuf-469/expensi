@@ -1,385 +1,364 @@
 "use client";
 
-import { useState } from "react";
-import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
-import {
-  ArrowLeft,
-  Users,
-  Receipt,
-  Settings,
-  TrendingUp,
-  PieChart,
-  HandCoins,
-} from "lucide-react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, Plus, Settings } from "lucide-react";
 import { AppLayout } from "@/components/expensi/AppLayout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CategoryChip, EmptyNote, Money, PersonAvatar } from "@/components/expensi/Bits";
+import { AddExpenseModal } from "@/components/expensi/modals/AddExpenseModal";
+import { ExpenseDetailDialog } from "@/components/expensi/modals/ExpenseDetailDialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { useExpenses } from "@/contexts/ExpenseContext";
-import { formatCurrency, getInitials } from "@/lib/utils";
-import { CATEGORIES } from "@/types";
-import { AddExpenseModal } from "@/components/expensi/modals/AddExpenseModal";
-import { SettleUpModal } from "@/components/expensi/modals/SettleUpModal";
-import { simplifyDebts, type PersonBalance } from "@/lib/debtSimplification";
+import { simplifyDebts } from "@/lib/debtSimplification";
+import type { Group, GroupType } from "@/types";
+import { cn, formatDate, formatMoneyShort } from "@/lib/utils";
 
 export default function GroupDetailPage() {
-  const params = useParams();
-  const { user } = useAuth();
-  const { groups, expenses, friends, getGroupBalance } = useExpenses();
-  const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
-  const [isSettleUpOpen, setIsSettleUpOpen] = useState(false);
+  return (
+    <AppLayout>
+      <GroupDetail />
+    </AppLayout>
+  );
+}
 
-  const groupId = params.id as string;
-  const group = groups.find((g) => g.id === groupId);
-  const groupExpenses = expenses.filter((e) => e.groupId === groupId);
+function GroupDetail() {
+  const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+  const { groups, settlements, getGroupExpenses, getGroupMemberBalances, getUserName, addSettlement } = useExpenses();
+  const me = user!;
+  const group = groups.find((g) => g.id === id);
+  const [addOpen, setAddOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const expenses = useMemo(() => [...getGroupExpenses(id)].sort((a, b) => b.date.localeCompare(a.date)), [getGroupExpenses, id]);
+  const memberBalances = getGroupMemberBalances(id);
+  const cur = me.defaultCurrency;
+
+  const plan = useMemo(
+    () =>
+      simplifyDebts(
+        Object.entries(memberBalances).map(([userId, balance]) => ({ userId, name: getUserName(userId), balance })),
+      ),
+    [memberBalances, getUserName],
+  );
+
+  // Pairwise debts before simplification: how many separate IOUs the plan replaces.
+  const rawPairs = useMemo(() => {
+    const net = new Map<string, number>();
+    const add = (a: string, b: string, n: number) => {
+      const [x, y] = a < b ? [a, b] : [b, a];
+      const k = `${x}|${y}`;
+      net.set(k, (net.get(k) ?? 0) + (a < b ? n : -n));
+    };
+    for (const e of expenses) for (const s of e.splits) if (s.userId !== e.paidBy) add(s.userId, e.paidBy, s.amount);
+    for (const s of settlements) if (s.groupId === id) add(s.toUserId, s.fromUserId, s.amount);
+    return [...net.values()].filter((v) => Math.abs(v) >= 0.01).length;
+  }, [expenses, settlements, id]);
 
   if (!group) {
     return (
-      <AppLayout>
-        <div className="text-center py-12">
-          <h2 className="text-xl font-semibold">Group not found</h2>
-          <Link href="/groups">
-            <Button variant="outline" className="mt-4">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Groups
-            </Button>
-          </Link>
-        </div>
-      </AppLayout>
+      <EmptyNote title="This group no longer exists" action={<Button asChild variant="outline"><Link href="/groups">Back to groups</Link></Button>}>
+        It may have been deleted.
+      </EmptyNote>
     );
   }
 
-  // Calculate balances within this group
-  const memberBalances = group.members.map((member) => {
-    let paid = 0;
-    let owes = 0;
-
-    groupExpenses.forEach((expense) => {
-      if (expense.paidBy === member.userId) {
-        paid += expense.amount;
-      }
-      const split = expense.splits.find((s) => s.userId === member.userId);
-      if (split) {
-        owes += split.amount;
-      }
-    });
-
-    return {
-      ...member,
-      paid,
-      owes,
-      net: paid - owes,
-    };
-  });
-
-  // Calculate who owes whom using debt simplification algorithm
-  const personBalances: PersonBalance[] = memberBalances.map((m) => ({
-    userId: m.userId,
-    name: m.user.name,
-    balance: m.net,
-  }));
-  
-  const simplifiedTransactions = simplifyDebts(personBalances);
-
-  // Category breakdown
-  const categoryTotals: Record<string, number> = {};
-  groupExpenses.forEach((expense) => {
-    categoryTotals[expense.category] =
-      (categoryTotals[expense.category] || 0) + expense.amount;
-  });
+  const total = expenses.reduce((s, e) => s + e.amount, 0);
+  const rows = Object.entries(memberBalances).sort((a, b) => b[1] - a[1]);
+  const maxAbs = Math.max(1, ...rows.map(([, v]) => Math.abs(v)));
 
   return (
-    <AppLayout>
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center gap-4">
-          <Link href="/groups">
-            <Button variant="ghost" size="icon">
-              <ArrowLeft className="w-5 h-5" />
-            </Button>
-          </Link>
-          <div className="flex-1">
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold">{group.name}</h1>
-              <Badge variant="secondary">{group.type}</Badge>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Created {new Date(group.createdAt).toLocaleDateString()}
-            </p>
-          </div>
-          <Button variant="outline" size="icon">
-            <Settings className="w-4 h-4" />
+    <>
+      <Link href="/groups" className="mb-4 inline-flex h-9 items-center gap-1.5 rounded-full pr-3 text-sm font-semibold text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" aria-hidden /> Groups
+      </Link>
+
+      <header className="flex flex-col gap-4 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="truncate text-[28px] font-semibold leading-tight tracking-[-0.02em]">{group.name}</h1>
+          <p className="mt-1.5 text-base text-muted-foreground">
+            {group.type} · {group.members.length} members · {formatMoneyShort(total, cur)} across {expenses.length} {expenses.length === 1 ? "expense" : "expenses"}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+            <Settings className="size-4" aria-hidden /> Group settings
+          </Button>
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="size-4" aria-hidden /> Add an expense
           </Button>
         </div>
+      </header>
 
-        {/* Stats */}
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Total Spent</p>
-                  <p className="text-2xl font-bold">
-                    {formatCurrency(
-                      groupExpenses.reduce((sum, e) => sum + e.amount, 0),
-                      user?.defaultCurrency || "USD"
-                    )}
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-full bg-[#1D9C5A]/10 flex items-center justify-center">
-                  <Receipt className="w-6 h-6 text-[#1D9C5A]" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <section className="rounded-[20px] bg-card p-6" aria-labelledby="who-h">
+          <h2 id="who-h" className="text-lg font-semibold">
+            Who is ahead, who is behind
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">What each member paid for others, minus their own share, after payments. It always nets to zero.</p>
+          <ul className="mt-5 grid gap-2">
+            {rows.map(([uid, v]) => {
+              const w = (Math.abs(v) / maxAbs) * 50;
+              return (
+                <li key={uid} className="grid grid-cols-[minmax(0,8rem)_1fr_6.5rem] items-center gap-3 sm:grid-cols-[minmax(0,10rem)_1fr_7.5rem]">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <PersonAvatar id={uid} name={uid === me.id ? me.name : getUserName(uid)} size="sm" className="size-8" />
+                    <span className="truncate text-sm font-medium">{getUserName(uid)}</span>
+                  </span>
+                  <span className="relative h-5" aria-hidden>
+                    <span className="absolute inset-y-0 left-1/2 w-px bg-border" />
+                    <span
+                      className="absolute top-1 h-3 rounded-full transition-[width,left] duration-500 motion-reduce:transition-none"
+                      style={{ width: `${w}%`, left: v >= 0 ? "50%" : `${50 - w}%`, background: v >= 0 ? "var(--expensi-light)" : "var(--foreground)", opacity: v >= 0 ? 1 : 0.75 }}
+                    />
+                  </span>
+                  <span className="text-right text-sm">
+                    <Money amount={v} currency={cur} signed className="font-semibold" />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Members</p>
-                  <p className="text-2xl font-bold">{group.members.length}</p>
-                </div>
-                <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
-                  <Users className="w-6 h-6 text-blue-600" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Expenses</p>
-                  <p className="text-2xl font-bold">{groupExpenses.length}</p>
-                </div>
-                <div className="w-12 h-12 rounded-full bg-purple-100 flex items-center justify-center">
-                  <TrendingUp className="w-6 h-6 text-purple-600" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Tabs */}
-        <Tabs defaultValue="expenses" className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="expenses">
-              <Receipt className="w-4 h-4 mr-2" />
-              Expenses
-            </TabsTrigger>
-            <TabsTrigger value="balances">
-              <HandCoins className="w-4 h-4 mr-2" />
-              Balances
-            </TabsTrigger>
-            <TabsTrigger value="statistics">
-              <PieChart className="w-4 h-4 mr-2" />
-              Statistics
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="expenses" className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h3 className="text-lg font-semibold">Group Expenses</h3>
-              <Button
-                onClick={() => setIsAddExpenseOpen(true)}
-                className="bg-[#1D9C5A] hover:bg-[#157A46]"
-              >
-                Add Expense
-              </Button>
-            </div>
-
-            {groupExpenses.length === 0 ? (
-              <Card>
-                <CardContent className="p-12 text-center">
-                  <Receipt className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-                  <h3 className="text-lg font-medium mb-2">No expenses yet</h3>
-                  <p className="text-muted-foreground mb-4">
-                    Add your first expense to this group
-                  </p>
+        {/* The group's signature: the whole tangle of IOUs, cleared in the fewest payments. */}
+        <section className="rounded-[20px] bg-tint p-6 text-tint-ink" aria-labelledby="plan-h">
+          <h2 id="plan-h" className="text-lg font-semibold">
+            Settle everything in
+          </h2>
+          <p className="mt-1 flex items-end gap-3">
+            <span className="text-[64px] font-semibold leading-none tracking-[-0.04em] tabular-nums">{plan.length}</span>
+            <span className="pb-2 text-sm">
+              {plan.length === 1 ? "payment" : "payments"}, instead of {rawPairs} separate {rawPairs === 1 ? "debt" : "debts"}
+            </span>
+          </p>
+          {plan.length === 0 ? (
+            <p className="mt-5 rounded-[14px] bg-card/60 p-4 text-sm">Everyone in {group.name} is square.</p>
+          ) : (
+            <ol className="mt-5 grid gap-2">
+              {plan.map((p) => (
+                <li key={`${p.from}-${p.to}`} className="flex items-center gap-3 rounded-[14px] bg-card p-3 text-foreground">
+                  <span className="min-w-0 flex-1 text-sm">
+                    <span className="font-semibold">{p.fromName}</span> {p.fromName === "You" ? "pay" : "pays"} <span className="font-semibold">{p.toName === "You" ? "you" : p.toName}</span>
+                    <span className="block font-semibold tabular-nums">{formatMoneyShort(p.amount, cur)}</span>
+                  </span>
                   <Button
-                    onClick={() => setIsAddExpenseOpen(true)}
-                    className="bg-[#1D9C5A] hover:bg-[#157A46]"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      addSettlement({ fromUserId: p.from, toUserId: p.to, amount: Math.round(p.amount * 100) / 100, currency: cur, method: "upi", groupId: id })
+                    }
+                    aria-label={`Record that ${p.fromName} paid ${p.toName} ${formatMoneyShort(p.amount, cur)}`}
                   >
-                    Add Expense
+                    Mark paid
                   </Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="space-y-3">
-                {groupExpenses.map((expense) => (
-                  <motion.div
-                    key={expense.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                  >
-                    <Card>
-                      <CardContent className="p-4">
-                        <div className="flex items-center gap-4">
-                          <div
-                            className="w-10 h-10 rounded-full flex items-center justify-center text-white"
-                            style={{
-                              backgroundColor:
-                                CATEGORIES.find(
-                                  (c) => c.name === expense.category
-                                )?.color || "#6B7280",
-                            }}
-                          >
-                            {expense.category[0]}
-                          </div>
-                          <div className="flex-1">
-                            <p className="font-medium">{expense.description}</p>
-                            <p className="text-sm text-muted-foreground">
-                              {new Date(expense.date).toLocaleDateString()} ·{" "}
-                              {expense.category}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-bold">
-                              {formatCurrency(
-                                expense.amount,
-                                expense.currency
-                              )}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                              Paid by{" "}
-                              {expense.paidBy === user?.id
-                                ? "you"
-                                : group.members.find(
-                                    (m) => m.userId === expense.paidBy
-                                  )?.user.name || "Unknown"}
-                            </p>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </motion.div>
-                ))}
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="balances" className="space-y-4">
-            <h3 className="text-lg font-semibold">Member Balances</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              {memberBalances.map((member) => (
-                <Card key={member.userId}>
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-4">
-                      <Avatar>
-                        <AvatarFallback className="bg-[#1D9C5A]/10 text-[#1D9C5A]">
-                          {getInitials(member.user.name)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="flex-1">
-                        <p className="font-medium">
-                          {member.userId === user?.id
-                            ? "You"
-                            : member.user.name}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          Paid {formatCurrency(member.paid, user?.defaultCurrency || "USD")} ·
-                          Owes {formatCurrency(member.owes, user?.defaultCurrency || "USD")}
-                        </p>
-                      </div>
-                      <div
-                        className={`text-right ${
-                          member.net >= 0 ? "text-green-600" : "text-red-600"
-                        }`}
-                      >
-                        <p className="font-bold">
-                          {member.net >= 0 ? "+" : ""}
-                          {formatCurrency(member.net, user?.defaultCurrency || "USD")}
-                        </p>
-                        <p className="text-xs">
-                          {member.net >= 0 ? "gets back" : "owes"}
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+                </li>
               ))}
-            </div>
-
-            {simplifiedTransactions.length > 0 && (
-              <>
-                <h3 className="text-lg font-semibold mt-6">Simplified Settlements</h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  Optimized payment plan to minimize transactions
-                </p>
-                <div className="space-y-2">
-                  {simplifiedTransactions.map((transaction, index) => (
-                    <Card key={index}>
-                      <CardContent className="p-4">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium">{transaction.fromName}</span>
-                            <span className="text-muted-foreground">pays</span>
-                            <span className="font-medium">{transaction.toName}</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-[#1D9C5A]">
-                              {formatCurrency(transaction.amount, user?.defaultCurrency || "USD")}
-                            </span>
-                            <Button
-                              size="sm"
-                              onClick={() => setIsSettleUpOpen(true)}
-                            >
-                              Settle
-                            </Button>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              </>
-            )}
-          </TabsContent>
-
-          <TabsContent value="statistics" className="space-y-4">
-            <h3 className="text-lg font-semibold">Spending by Category</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              {Object.entries(categoryTotals).map(([category, amount]) => {
-                const categoryInfo = CATEGORIES.find((c) => c.name === category);
-                return (
-                  <Card key={category}>
-                    <CardContent className="p-4">
-                      <div className="flex items-center gap-4">
-                        <div
-                          className="w-10 h-10 rounded-full flex items-center justify-center text-white"
-                          style={{ backgroundColor: categoryInfo?.color || "#6B7280" }}
-                        >
-                          {category[0]}
-                        </div>
-                        <div className="flex-1">
-                          <p className="font-medium">{category}</p>
-                        </div>
-                        <p className="font-bold">
-                          {formatCurrency(amount, user?.defaultCurrency || "USD")}
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
-          </TabsContent>
-        </Tabs>
+            </ol>
+          )}
+          <p className="mt-4 text-sm">The biggest debtor pays the biggest creditor until everyone is square, so a group of {group.members.length} never needs more than {Math.max(0, group.members.length - 1)}.</p>
+        </section>
       </div>
 
-      <AddExpenseModal
-        open={isAddExpenseOpen}
-        onOpenChange={setIsAddExpenseOpen}
-        groupId={groupId}
-      />
-      <SettleUpModal open={isSettleUpOpen} onOpenChange={setIsSettleUpOpen} />
-    </AppLayout>
+      <section className="mt-4 rounded-[20px] bg-card p-3 sm:p-4" aria-labelledby="ex-h">
+        <h2 id="ex-h" className="px-2 pb-2 pt-1 text-lg font-semibold">
+          Expenses
+        </h2>
+        {expenses.length === 0 ? (
+          <div className="p-2">
+            <EmptyNote title="No expenses in this group yet" action={<Button onClick={() => setAddOpen(true)}>Add the first one</Button>} />
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 gap-1">
+            {expenses.map((e) => {
+              const mine = e.splits.find((s) => s.userId === me.id)?.amount ?? 0;
+              const lent = e.paidBy === me.id ? e.amount - mine : -mine;
+              return (
+                <li key={e.id}>
+                  <button onClick={() => setOpenId(e.id)} className="flex min-h-16 w-full items-center gap-3 rounded-[14px] px-2 py-2 text-left hover:bg-raised">
+                    <span className="hidden w-24 shrink-0 text-sm text-muted-foreground tabular-nums sm:block">{formatDate(e.date)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{e.description}</span>
+                      <span className="block truncate text-sm text-muted-foreground">
+                        {getUserName(e.paidBy)} paid {formatMoneyShort(e.amount, e.currency)}
+                        <span className="sm:hidden"> · {formatDate(e.date)}</span>
+                      </span>
+                    </span>
+                    <CategoryChip category={e.category} className="hidden md:inline-flex" />
+                    <span className="w-28 text-right text-sm">
+                      <Money amount={lent} currency={e.currency} signed className="font-semibold" />
+                      <span className="block text-xs text-muted-foreground">{Math.abs(lent) < 0.01 ? "not involved" : lent > 0 ? "you lent" : "you borrowed"}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <AddExpenseModal open={addOpen} onOpenChange={setAddOpen} groupId={id} />
+      <ExpenseDetailDialog expenseId={openId} onClose={() => setOpenId(null)} />
+      <GroupSettingsDialog group={group} open={settingsOpen} onOpenChange={setSettingsOpen} balances={memberBalances} />
+    </>
+  );
+}
+
+function GroupSettingsDialog({
+  group,
+  open,
+  onOpenChange,
+  balances,
+}: {
+  group: Group;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  balances: Record<string, number>;
+}) {
+  const router = useRouter();
+  const { user } = useAuth();
+  const { friends, updateGroup, deleteGroup, addGroupMember, removeGroupMember, getUserName } = useExpenses();
+  const [name, setName] = useState(group.name);
+  const [type, setType] = useState<GroupType>(group.type);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const outside = friends.filter((f) => !group.members.some((m) => m.userId === f.friendId));
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (o) {
+          setName(group.name);
+          setType(group.type);
+        }
+        setConfirmDelete(false);
+        setNote(null);
+        onOpenChange(o);
+      }}
+    >
+      <DialogContent className="sm:max-w-[540px]">
+        <DialogHeader>
+          <DialogTitle className="text-xl">Group settings</DialogTitle>
+          <DialogDescription>Rename the group, change who is in it, or delete it.</DialogDescription>
+        </DialogHeader>
+
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim().length < 2) return setNote("Give the group a name.");
+            updateGroup(group.id, { name: name.trim(), type });
+            onOpenChange(false);
+          }}
+        >
+          <div className="grid gap-2">
+            <Label htmlFor="gs-name">Name</Label>
+            <Input id="gs-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Kind">
+            {(["Home", "Trip", "Event", "Other"] as GroupType[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={type === t}
+                onClick={() => setType(t)}
+                className={cn("h-10 rounded-full px-4 text-sm font-semibold", type === t ? "bg-tint text-tint-ink" : "bg-secondary text-muted-foreground hover:text-foreground")}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <Button type="submit" className="justify-self-start">
+            Save name and kind
+          </Button>
+        </form>
+
+        <div>
+          <h3 className="mb-2 text-sm font-semibold">Members</h3>
+          <ul className="grid gap-1 rounded-[14px] bg-raised p-1.5">
+            {group.members.map((m) => {
+              const b = balances[m.userId] ?? 0;
+              const isMe = m.userId === user?.id;
+              return (
+                <li key={m.userId} className="flex min-h-12 items-center gap-3 px-2">
+                  <PersonAvatar id={m.userId} name={m.user.name} size="sm" className="size-8" />
+                  <span className="flex-1 text-sm">{isMe ? "You" : m.user.name}</span>
+                  {!isMe && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        if (Math.abs(b) >= 0.01) {
+                          setNote(`${m.user.name} has an open balance of ${formatMoneyShort(Math.abs(b), user!.defaultCurrency)} here. Settle it before removing them.`);
+                          return;
+                        }
+                        removeGroupMember(group.id, m.userId);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {outside.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {outside.map((f) => (
+                <button
+                  key={f.friendId}
+                  type="button"
+                  onClick={() => addGroupMember(group.id, f.friend)}
+                  className="inline-flex h-10 items-center gap-2 rounded-full bg-secondary pl-1 pr-3.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+                >
+                  <PersonAvatar id={f.friendId} name={f.friend.name} size="sm" className="size-8" />
+                  Add {f.friend.name.split(" ")[0]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {note && (
+          <p role="alert" className="rounded-[10px] bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+            {note}
+          </p>
+        )}
+
+        {confirmDelete ? (
+          <div className="rounded-[14px] bg-destructive/10 p-4" role="alert">
+            <p className="font-semibold text-destructive">Delete {group.name}?</p>
+            <p className="mt-1 text-sm">Its expenses and recorded payments are deleted with it, and balances are recalculated. This cannot be undone.</p>
+            <div className="mt-3 flex gap-2">
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  deleteGroup(group.id);
+                  onOpenChange(false);
+                  router.push("/groups");
+                }}
+              >
+                Delete group
+              </Button>
+              <Button variant="outline" onClick={() => setConfirmDelete(false)}>
+                Keep it
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button variant="ghost" className="justify-self-start text-destructive hover:bg-destructive/10" onClick={() => setConfirmDelete(true)}>
+            Delete this group
+          </Button>
+        )}
+        <span className="sr-only">{getUserName(group.createdBy)} created this group.</span>
+      </DialogContent>
+    </Dialog>
   );
 }

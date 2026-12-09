@@ -1,304 +1,201 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { Wallet, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Logo } from "@/components/expensi/Logo";
 import { useAuth } from "@/contexts/AuthContext";
-import { CURRENCIES, CurrencyCode } from "@/types";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { CURRENCIES, type CurrencyCode } from "@/types";
+import { cn } from "@/lib/utils";
 
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <Login />
+    </Suspense>
+  );
+}
+
+/** Only allow redirects back into this app, never to another site. */
+function safeNext(next: string | null) {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+}
+
+function Login() {
   const router = useRouter();
-  const { login, signup } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+  const params = useSearchParams();
+  const { login, signup, startDemo } = useAuth();
+  const [mode, setMode] = useState<"login" | "signup">(params.get("mode") === "signup" ? "signup" : "login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [currency, setCurrency] = useState<CurrencyCode>("INR");
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"form" | "demo" | null>(null);
+  const next = safeNext(params.get("next"));
 
-  // Login form state
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-
-  // Signup form state
-  const [signupName, setSignupName] = useState("");
-  const [signupEmail, setSignupEmail] = useState("");
-  const [signupPassword, setSignupPassword] = useState("");
-  const [signupCurrency, setSignupCurrency] = useState<CurrencyCode>("USD");
-
-  const handleLogin = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-    setIsLoading(true);
-
-    try {
-      const success = await login(loginEmail, loginPassword);
-      if (success) {
-        router.push("/dashboard");
-      } else {
-        setError("Invalid email or password");
-      }
-    } catch {
-      setError("An error occurred. Please try again.");
-    } finally {
-      setIsLoading(false);
-    }
+    setError(null);
+    setBusy("form");
+    const res = mode === "login" ? await login(email, password) : await signup(name, email, password, currency);
+    setBusy(null);
+    if (!res.ok) return setError(res.error);
+    router.replace(next);
   };
 
-  const handleSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setIsLoading(true);
+  const demo = async () => {
+    setError(null);
+    setBusy("demo");
+    const res = await startDemo();
+    setBusy(null);
+    if (!res.ok) return setError(res.error);
+    router.replace("/dashboard");
+  };
 
-    try {
-      const success = await signup(signupName, signupEmail, signupPassword, signupCurrency);
-      if (success) {
-        router.push("/dashboard");
-      } else {
-        setError("Email already exists");
-      }
-    } catch {
-      setError("An error occurred. Please try again.");
-    } finally {
-      setIsLoading(false);
-    }
+  const switchMode = (m: "login" | "signup") => {
+    setMode(m);
+    setError(null);
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1D9C5A]/10 via-background to-background p-4">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="w-full max-w-md"
-      >
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <motion.div
-            initial={{ scale: 0.8 }}
-            animate={{ scale: 1 }}
-            transition={{ delay: 0.2, type: "spring" }}
-            className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#1D9C5A] text-white mb-4"
-          >
-            <Wallet className="w-8 h-8" />
-          </motion.div>
-          <h1 className="text-3xl font-bold text-foreground">Expensi</h1>
-          <p className="text-muted-foreground mt-2">Split bills & track expenses</p>
+    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <main className="flex flex-col px-5 py-6 sm:px-10">
+        <Link href="/" className="flex items-center gap-2 self-start" aria-label="Expensi home">
+          <Logo className="size-8" />
+          <span className="text-lg font-bold tracking-[-0.02em]">Expensi</span>
+        </Link>
+
+        <div className="mx-auto my-auto w-full max-w-[400px] py-10">
+          <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.03em]">{mode === "login" ? "Log in to Expensi" : "Create your account"}</h1>
+          <p className="mt-2 text-muted-foreground">
+            {mode === "login" ? "Pick up where your groups left off." : "Free. Split your first bill in a minute."}
+          </p>
+
+          <div className="mt-6 inline-flex w-full rounded-full bg-secondary p-1" role="tablist" aria-label="Log in or sign up">
+            {(["login", "signup"] as const).map((m) => (
+              <button
+                key={m}
+                role="tab"
+                aria-selected={mode === m}
+                onClick={() => switchMode(m)}
+                className={cn("h-10 flex-1 rounded-full text-sm font-semibold", mode === m ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground")}
+              >
+                {m === "login" ? "Log in" : "Sign up"}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={submit} className="mt-6 grid gap-4" noValidate>
+            {mode === "signup" && (
+              <div className="grid gap-2">
+                <Label htmlFor="name">Full name</Label>
+                <Input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required />
+              </div>
+            )}
+            <div className="grid gap-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="password">Password</Label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={show ? "text" : "password"}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  aria-describedby={mode === "signup" ? "pw-rule" : undefined}
+                  className="pr-12"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShow(!show)}
+                  className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-secondary"
+                  aria-label={show ? "Hide password" : "Show password"}
+                >
+                  {show ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+                </button>
+              </div>
+              {mode === "signup" && (
+                <p id="pw-rule" className="text-sm text-muted-foreground">
+                  At least 8 characters, with a letter and a number.
+                </p>
+              )}
+            </div>
+            {mode === "signup" && (
+              <div className="grid gap-2">
+                <Label htmlFor="currency">Your currency</Label>
+                <Select value={currency} onValueChange={(v) => setCurrency(v as CurrencyCode)}>
+                  <SelectTrigger id="currency">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.symbol} {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {error && (
+              <p role="alert" className="rounded-[10px] bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+                {error}
+              </p>
+            )}
+
+            <Button type="submit" size="lg" disabled={busy !== null}>
+              {busy === "form" ? (mode === "login" ? "Logging in…" : "Creating account…") : mode === "login" ? "Log in" : "Create account"}
+            </Button>
+          </form>
+
+          <div className="my-6 flex items-center gap-3 text-sm text-muted-foreground" aria-hidden>
+            <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+          </div>
+
+          <Button variant="secondary" size="lg" className="w-full" onClick={demo} disabled={busy !== null}>
+            {busy === "demo" ? "Setting up the demo…" : "Try the demo, no sign-up"}
+          </Button>
+          <p className="mt-3 text-center text-sm text-muted-foreground">A private sandbox with sample groups and bills. It is deleted after 24 hours.</p>
         </div>
+      </main>
 
-        <Card>
-          <Tabs defaultValue="login" className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="login">Login</TabsTrigger>
-              <TabsTrigger value="signup">Sign Up</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="login">
-              <form onSubmit={handleLogin}>
-                <CardHeader>
-                  <CardTitle>Welcome back</CardTitle>
-                  <CardDescription>
-                    Enter your credentials to access your account
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {error && (
-                    <div className="p-3 text-sm text-red-500 bg-red-50 rounded-md">
-                      {error}
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    <Label htmlFor="login-email">Email</Label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="login-email"
-                        type="email"
-                        placeholder="john@example.com"
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                        className="pl-10"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="login-password">Password</Label>
-                    <div className="relative">
-                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="login-password"
-                        type={showPassword ? "text" : "password"}
-                        placeholder="••••••••"
-                        value={loginPassword}
-                        onChange={(e) => setLoginPassword(e.target.value)}
-                        className="pl-10 pr-10"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    Demo accounts: john@example.com, jane@example.com (any password)
-                  </div>
-                </CardContent>
-                <CardFooter>
-                  <Button
-                    type="submit"
-                    className="w-full bg-[#1D9C5A] hover:bg-[#157A46]"
-                    disabled={isLoading}
-                  >
-                    {isLoading ? (
-                      "Signing in..."
-                    ) : (
-                      <>
-                        Sign In
-                        <ArrowRight className="ml-2 h-4 w-4" />
-                      </>
-                    )}
-                  </Button>
-                </CardFooter>
-              </form>
-            </TabsContent>
-
-            <TabsContent value="signup">
-              <form onSubmit={handleSignup}>
-                <CardHeader>
-                  <CardTitle>Create an account</CardTitle>
-                  <CardDescription>
-                    Start splitting bills with friends and family
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {error && (
-                    <div className="p-3 text-sm text-red-500 bg-red-50 rounded-md">
-                      {error}
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    <Label htmlFor="signup-name">Full Name</Label>
-                    <Input
-                      id="signup-name"
-                      type="text"
-                      placeholder="John Doe"
-                      value={signupName}
-                      onChange={(e) => setSignupName(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="signup-email">Email</Label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="signup-email"
-                        type="email"
-                        placeholder="john@example.com"
-                        value={signupEmail}
-                        onChange={(e) => setSignupEmail(e.target.value)}
-                        className="pl-10"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="signup-password">Password</Label>
-                    <div className="relative">
-                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="signup-password"
-                        type={showPassword ? "text" : "password"}
-                        placeholder="••••••••"
-                        value={signupPassword}
-                        onChange={(e) => setSignupPassword(e.target.value)}
-                        className="pl-10 pr-10"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="signup-currency">Default Currency</Label>
-                    <Select
-                      value={signupCurrency}
-                      onValueChange={(value) => setSignupCurrency(value as CurrencyCode)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CURRENCIES.map((currency) => (
-                          <SelectItem key={currency.code} value={currency.code}>
-                            {currency.symbol} {currency.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </CardContent>
-                <CardFooter>
-                  <Button
-                    type="submit"
-                    className="w-full bg-[#1D9C5A] hover:bg-[#157A46]"
-                    disabled={isLoading}
-                  >
-                    {isLoading ? (
-                      "Creating account..."
-                    ) : (
-                      <>
-                        Create Account
-                        <ArrowRight className="ml-2 h-4 w-4" />
-                      </>
-                    )}
-                  </Button>
-                </CardFooter>
-              </form>
-            </TabsContent>
-          </Tabs>
-        </Card>
-
-        <p className="text-center text-sm text-muted-foreground mt-6">
-          By continuing, you agree to our{" "}
-          <Link href="#" className="text-[#1D9C5A] hover:underline">
-            Terms of Service
-          </Link>{" "}
-          and{" "}
-          <Link href="#" className="text-[#1D9C5A] hover:underline">
-            Privacy Policy
-          </Link>
-        </p>
-      </motion.div>
+      {/* A real slice of the product: one group's settle-up, as the app draws it. */}
+      <aside className="hidden flex-col justify-center bg-tint p-12 text-tint-ink lg:flex" aria-label="What Expensi does">
+        <div className="mx-auto w-full max-w-[460px]">
+          <p className="text-[40px] font-semibold leading-[1.05] tracking-[-0.03em]">Five people. Twelve bills. Three payments.</p>
+          <p className="mt-4 text-lg">Expensi nets out who owes whom and settles a whole group in the fewest transfers.</p>
+          <div className="mt-10 rounded-[20px] bg-card p-6 text-foreground" data-ui>
+            <p className="text-sm text-muted-foreground">Goa, December · settle everything in</p>
+            <p className="mt-1 text-[56px] font-semibold leading-none tracking-[-0.04em] tabular-nums">3</p>
+            <ol className="mt-5 grid gap-2 text-sm">
+              {[
+                ["Meera", "Kabir", "₹9,412"],
+                ["Dev", "Aanya", "₹6,180"],
+                ["Rohan", "Kabir", "₹2,964"],
+              ].map(([a, b, amt]) => (
+                <li key={a} className="flex items-center justify-between rounded-[12px] bg-raised px-4 py-3">
+                  <span>
+                    <span className="font-semibold">{a}</span> pays <span className="font-semibold">{b}</span>
+                  </span>
+                  <span className="font-semibold tabular-nums">{amt}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </aside>
     </div>
   );
 }

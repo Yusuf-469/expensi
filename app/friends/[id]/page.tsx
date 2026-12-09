@@ -1,312 +1,160 @@
 "use client";
 
-import { useState } from "react";
-import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
-import {
-  ArrowLeft,
-  Receipt,
-  HandCoins,
-  TrendingUp,
-  Calendar,
-  ArrowRightLeft,
-} from "lucide-react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useParams } from "next/navigation";
+import { ArrowLeft, ArrowRightLeft, Plus } from "lucide-react";
 import { AppLayout } from "@/components/expensi/AppLayout";
+import { Button } from "@/components/ui/button";
+import { CategoryChip, EmptyNote, Money, PersonAvatar } from "@/components/expensi/Bits";
+import { AddExpenseModal } from "@/components/expensi/modals/AddExpenseModal";
+import { ExpenseDetailDialog } from "@/components/expensi/modals/ExpenseDetailDialog";
+import { SettleUpModal } from "@/components/expensi/modals/SettleUpModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { useExpenses } from "@/contexts/ExpenseContext";
-import { formatCurrency, formatRelativeDate, getInitials } from "@/lib/utils";
-import { CATEGORIES } from "@/types";
-import { SettleUpModal } from "@/components/expensi/modals/SettleUpModal";
+import { formatDate, formatMoneyShort } from "@/lib/utils";
 
 export default function FriendDetailPage() {
-  const params = useParams();
+  return (
+    <AppLayout>
+      <FriendDetail />
+    </AppLayout>
+  );
+}
+
+type Row =
+  | { kind: "expense"; id: string; date: string; title: string; sub: string; effect: number; category: import("@/types").Category }
+  | { kind: "payment"; id: string; date: string; title: string; sub: string; effect: number };
+
+function FriendDetail() {
+  const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
-  const { friends, expenses, balances, getFriendExpenses } = useExpenses();
-  const [isSettleUpOpen, setIsSettleUpOpen] = useState(false);
+  const { friends, settlements, getFriendExpenses, getFriendBalance, getUserName, groups } = useExpenses();
+  const me = user!;
+  const friend = friends.find((f) => f.friendId === id);
+  const [addOpen, setAddOpen] = useState(false);
+  const [settleOpen, setSettleOpen] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
 
-  const friendId = params.id as string;
-  const friend = friends.find((f) => f.friendId === friendId);
-  const friendExpenses = getFriendExpenses(friendId);
-  const balance = balances.friendBalances[friendId] || 0;
+  const balance = getFriendBalance(id);
+  const shared = getFriendExpenses(id);
+  const name = friend?.friend.name ?? getUserName(id);
+  const cur = me.defaultCurrency;
 
-  if (!friend) {
+  // One timeline of everything between you two: each row's effect on the balance between you.
+  const rows = useMemo<Row[]>(() => {
+    const ex: Row[] = shared.map((e) => {
+      const effect =
+        e.paidBy === me.id ? e.splits.find((s) => s.userId === id)?.amount ?? 0 : -(e.splits.find((s) => s.userId === me.id)?.amount ?? 0);
+      const g = groups.find((x) => x.id === e.groupId)?.name;
+      return {
+        kind: "expense",
+        id: e.id,
+        date: e.date,
+        title: e.description,
+        sub: `${e.paidBy === me.id ? "You" : name} paid ${formatMoneyShort(e.amount, e.currency)}${g ? ` · ${g}` : ""}`,
+        effect,
+        category: e.category,
+      };
+    });
+    const pay: Row[] = settlements
+      .filter((s) => (s.fromUserId === me.id && s.toUserId === id) || (s.fromUserId === id && s.toUserId === me.id))
+      .map((s) => ({
+        kind: "payment",
+        id: s.id,
+        date: s.createdAt,
+        title: s.fromUserId === me.id ? `You paid ${name}` : `${name} paid you`,
+        sub: `By ${s.method.toUpperCase() === "UPI" ? "UPI" : s.method}${s.notes ? ` · ${s.notes}` : ""}`,
+        effect: s.fromUserId === me.id ? s.amount : -s.amount,
+      }));
+    return [...ex, ...pay].sort((a, b) => b.date.localeCompare(a.date));
+  }, [shared, settlements, me.id, id, name, groups]);
+
+  if (!friend && rows.length === 0) {
     return (
-      <AppLayout>
-        <div className="text-center py-12">
-          <h2 className="text-xl font-semibold">Friend not found</h2>
-          <Link href="/friends">
-            <Button variant="outline" className="mt-4">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Friends
-            </Button>
-          </Link>
-        </div>
-      </AppLayout>
+      <EmptyNote title="This person is not in your friends list" action={<Button asChild variant="outline"><Link href="/friends">Back to friends</Link></Button>}>
+        They may have been removed. Shared expenses with them still appear under Expenses.
+      </EmptyNote>
     );
   }
 
-  // Calculate stats
-  const totalExpenses = friendExpenses.length;
-  const totalAmount = friendExpenses.reduce((sum, e) => sum + e.amount, 0);
-
-  // Get expenses where this friend is involved
-  const sharedExpenses = friendExpenses.filter(
-    (e) => e.paidBy === friendId || e.splits.some((s) => s.userId === friendId)
-  );
-
   return (
-    <AppLayout>
-      <div className="space-y-6">
-        {/* Header */}
+    <>
+      <Link href="/friends" className="mb-4 inline-flex h-9 items-center gap-1.5 rounded-full pr-3 text-sm font-semibold text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" aria-hidden /> Friends
+      </Link>
+
+      <section className="grid gap-6 rounded-[20px] bg-card p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-end">
         <div className="flex items-center gap-4">
-          <Link href="/friends">
-            <Button variant="ghost" size="icon">
-              <ArrowLeft className="w-5 h-5" />
-            </Button>
-          </Link>
-          <div className="flex-1 flex items-center gap-4">
-            <Avatar className="w-16 h-16">
-              <AvatarFallback className="bg-[#1D9C5A]/10 text-[#1D9C5A] text-xl">
-                {getInitials(friend.friend.name)}
-              </AvatarFallback>
-            </Avatar>
-            <div>
-              <h1 className="text-2xl font-bold">{friend.friend.name}</h1>
-              <p className="text-muted-foreground">{friend.friend.email}</p>
-            </div>
-          </div>
-          <div className="text-right">
-            <p
-              className={`text-2xl font-bold ${
-                balance >= 0 ? "text-green-600" : "text-red-600"
-              }`}
-            >
-              {balance >= 0 ? "+" : ""}
-              {formatCurrency(Math.abs(balance), user?.defaultCurrency || "USD")}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {balance >= 0 ? "owes you" : "you owe"}
-            </p>
+          <PersonAvatar id={id} name={name} size="lg" />
+          <div className="min-w-0">
+            <h1 className="truncate text-[28px] font-semibold leading-tight tracking-[-0.02em]">{name}</h1>
+            <p className="truncate text-muted-foreground">{friend?.friend.email || "Not on Expensi yet"}</p>
           </div>
         </div>
-
-        {/* Quick Actions */}
-        <div className="flex gap-2">
-          <Button
-            className="flex-1 bg-[#1D9C5A] hover:bg-[#157A46]"
-            onClick={() => setIsSettleUpOpen(true)}
-          >
-            <HandCoins className="w-4 h-4 mr-2" />
-            Settle Up
+        <div className="md:text-right">
+          <p className="text-sm text-muted-foreground">{Math.abs(balance) < 0.01 ? "You are all square" : balance > 0 ? `${name.split(" ")[0]} owes you` : `You owe ${name.split(" ")[0]}`}</p>
+          <p className="text-[40px] font-semibold leading-none tracking-[-0.03em]">
+            <Money amount={Math.abs(balance)} currency={cur} className={balance > 0 ? "text-positive" : undefined} />
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 md:col-span-2">
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="size-4" aria-hidden /> Add an expense together
           </Button>
-          <Link href="/expenses" className="flex-1">
-            <Button variant="outline" className="w-full">
-              <Receipt className="w-4 h-4 mr-2" />
-              Add Expense
-            </Button>
-          </Link>
+          <Button variant="outline" onClick={() => setSettleOpen(true)} disabled={Math.abs(balance) < 0.01}>
+            <ArrowRightLeft className="size-4" aria-hidden /> Settle up
+          </Button>
         </div>
+      </section>
 
-        {/* Stats */}
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">
-                    Shared Expenses
-                  </p>
-                  <p className="text-2xl font-bold">{totalExpenses}</p>
-                </div>
-                <div className="w-12 h-12 rounded-full bg-[#1D9C5A]/10 flex items-center justify-center">
-                  <Receipt className="w-6 h-6 text-[#1D9C5A]" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Total Volume</p>
-                  <p className="text-2xl font-bold">
-                    {formatCurrency(totalAmount, user?.defaultCurrency || "USD")}
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
-                  <TrendingUp className="w-6 h-6 text-blue-600" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Friends Since</p>
-                  <p className="text-2xl font-bold">
-                    {new Date(friend.createdAt).toLocaleDateString("en-US", {
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-full bg-purple-100 flex items-center justify-center">
-                  <Calendar className="w-6 h-6 text-purple-600" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Tabs */}
-        <Tabs defaultValue="history" className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="history">
-              <Receipt className="w-4 h-4 mr-2" />
-              History
-            </TabsTrigger>
-            <TabsTrigger value="balances">
-              <ArrowRightLeft className="w-4 h-4 mr-2" />
-              Balance Details
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="history" className="space-y-4">
-            <h3 className="text-lg font-semibold">Transaction History</h3>
-            {sharedExpenses.length === 0 ? (
-              <Card>
-                <CardContent className="p-12 text-center">
-                  <Receipt className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-                  <h3 className="text-lg font-medium mb-2">No expenses yet</h3>
-                  <p className="text-muted-foreground">
-                    You haven't shared any expenses with {friend.friend.name} yet
-                  </p>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="space-y-3">
-                {sharedExpenses.map((expense) => (
-                  <motion.div
-                    key={expense.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                  >
-                    <Card>
-                      <CardContent className="p-4">
-                        <div className="flex items-center gap-4">
-                          <div
-                            className="w-10 h-10 rounded-full flex items-center justify-center text-white"
-                            style={{
-                              backgroundColor:
-                                CATEGORIES.find(
-                                  (c) => c.name === expense.category
-                                )?.color || "#6B7280",
-                            }}
-                          >
-                            {expense.category[0]}
-                          </div>
-                          <div className="flex-1">
-                            <p className="font-medium">{expense.description}</p>
-                            <p className="text-sm text-muted-foreground">
-                              {formatRelativeDate(expense.date)} ·{" "}
-                              {expense.category}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-bold">
-                              {formatCurrency(
-                                expense.amount,
-                                expense.currency
-                              )}
-                            </p>
-                            <Badge
-                              variant="outline"
-                              className={
-                                expense.paidBy === user?.id
-                                  ? "text-green-600"
-                                  : "text-orange-600"
-                              }
-                            >
-                              {expense.paidBy === user?.id
-                                ? "You paid"
-                                : `${friend.friend.name} paid`}
-                            </Badge>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </motion.div>
-                ))}
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="balances" className="space-y-4">
-            <h3 className="text-lg font-semibold">Balance Breakdown</h3>
-            <Card>
-              <CardContent className="p-6 space-y-4">
-                <div className="flex justify-between items-center p-4 bg-muted rounded-lg">
-                  <span>Total you've paid for {friend.friend.name}</span>
-                  <span className="font-bold">
-                    {formatCurrency(
-                      sharedExpenses
-                        .filter((e) => e.paidBy === user?.id)
-                        .reduce((sum, e) => {
-                          const friendSplit = e.splits.find(
-                            (s) => s.userId === friendId
-                          );
-                          return sum + (friendSplit?.amount || 0);
-                        }, 0),
-                      user?.defaultCurrency || "USD"
-                    )}
+      <section className="mt-4 rounded-[20px] bg-card p-3 sm:p-4" aria-labelledby="hist-h">
+        <h2 id="hist-h" className="px-2 pb-2 pt-1 text-lg font-semibold">
+          Between you two
+        </h2>
+        {rows.length === 0 ? (
+          <div className="p-2">
+            <EmptyNote title="Nothing shared yet">Add an expense together and it shows here with its effect on your balance.</EmptyNote>
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 gap-1">
+            {rows.map((r) => {
+              const inner = (
+                <>
+                  <span className="w-24 shrink-0 text-sm text-muted-foreground tabular-nums">{formatDate(r.date)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{r.title}</span>
+                    <span className="block truncate text-sm text-muted-foreground">{r.sub}</span>
                   </span>
-                </div>
-                <div className="flex justify-between items-center p-4 bg-muted rounded-lg">
-                  <span>Total {friend.friend.name} paid for you</span>
-                  <span className="font-bold">
-                    {formatCurrency(
-                      sharedExpenses
-                        .filter((e) => e.paidBy === friendId)
-                        .reduce((sum, e) => {
-                          const yourSplit = e.splits.find(
-                            (s) => s.userId === user?.id
-                          );
-                          return sum + (yourSplit?.amount || 0);
-                        }, 0),
-                      user?.defaultCurrency || "USD"
-                    )}
+                  {r.kind === "expense" ? (
+                    <CategoryChip category={r.category} className="hidden sm:inline-flex" />
+                  ) : (
+                    <span className="hidden h-6 items-center rounded-full bg-tint px-2.5 text-xs font-semibold text-tint-ink sm:inline-flex">Payment</span>
+                  )}
+                  <span className="w-28 text-right text-sm">
+                    <Money amount={r.effect} currency={cur} signed className="font-semibold" />
                   </span>
-                </div>
-                <div className="flex justify-between items-center p-4 bg-[#1D9C5A]/10 rounded-lg">
-                  <span className="font-medium">Net Balance</span>
-                  <span
-                    className={`font-bold text-lg ${
-                      balance >= 0 ? "text-green-600" : "text-red-600"
-                    }`}
-                  >
-                    {balance >= 0 ? "+" : ""}
-                    {formatCurrency(
-                      Math.abs(balance),
-                      user?.defaultCurrency || "USD"
-                    )}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
+                </>
+              );
+              return (
+                <li key={r.id}>
+                  {r.kind === "expense" ? (
+                    <button onClick={() => setOpenId(r.id)} className="flex min-h-16 w-full items-center gap-3 rounded-[14px] px-2 py-2 text-left hover:bg-raised">
+                      {inner}
+                    </button>
+                  ) : (
+                    <div className="flex min-h-16 items-center gap-3 px-2 py-2">{inner}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
-      <SettleUpModal open={isSettleUpOpen} onOpenChange={setIsSettleUpOpen} />
-    </AppLayout>
+      <AddExpenseModal open={addOpen} onOpenChange={setAddOpen} friendId={id} />
+      <SettleUpModal open={settleOpen} onOpenChange={setSettleOpen} personId={id} />
+      <ExpenseDetailDialog expenseId={openId} onClose={() => setOpenId(null)} />
+    </>
   );
 }

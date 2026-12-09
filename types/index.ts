@@ -7,6 +7,7 @@ export interface User {
   avatar?: string;
   defaultCurrency: CurrencyCode;
   createdAt: string;
+  isDemo?: boolean;
 }
 
 // Currency Types
@@ -139,7 +140,7 @@ export interface Settlement {
   toUserId: string;
   amount: number;
   currency: CurrencyCode;
-  method: 'cash' | 'stripe' | 'venmo' | 'paypal';
+  method: 'upi' | 'cash' | 'bank' | 'card' | 'paypal' | 'venmo' | 'stripe';
   groupId?: string;
   notes?: string;
   createdAt: string;

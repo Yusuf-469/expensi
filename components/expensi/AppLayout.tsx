@@ -3,9 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
 import {
-  Wallet,
   LayoutDashboard,
   Receipt,
   Users,
@@ -14,20 +12,16 @@ import {
   Settings,
   LogOut,
   Plus,
-  Menu,
-  X,
-  ChevronRight,
   Sun,
   Moon,
   Monitor,
   BarChart3,
   Database,
+  ArrowRightLeft,
+  MoreHorizontal,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,279 +32,258 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/AuthContext";
 import { useExpenses } from "@/contexts/ExpenseContext";
+import { cn } from "@/lib/utils";
 import { useTheme } from "./ThemeProvider";
-import { getInitials, formatCurrency } from "@/lib/utils";
+import { PersonAvatar } from "./Bits";
+import { Logo } from "./Logo";
 import { AddExpenseModal } from "./modals/AddExpenseModal";
 import { SettleUpModal } from "./modals/SettleUpModal";
+import { UpgradeDemoModal } from "./modals/UpgradeDemoModal";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 
 const navItems = [
-  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
   { name: "Expenses", href: "/expenses", icon: Receipt },
-  { name: "Friends", href: "/friends", icon: Users },
   { name: "Groups", href: "/groups", icon: FolderOpen },
+  { name: "Friends", href: "/friends", icon: Users },
   { name: "Analytics", href: "/analytics", icon: BarChart3 },
   { name: "Activity", href: "/activity", icon: Bell },
   { name: "SQL Lab", href: "/sql-lab", icon: Database },
 ];
+const PHONE_TABS = navItems.slice(0, 4);
 
-interface AppLayoutProps {
-  children: React.ReactNode;
-}
-
-export function AppLayout({ children }: AppLayoutProps) {
+export function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, logout } = useAuth();
-  const { balances, notifications } = useExpenses();
-  const { theme, setTheme, resolvedTheme } = useTheme();
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  // On phones and small tablets the sidebar would cover the page, so start with it closed.
-  useEffect(() => {
-    if (window.matchMedia("(max-width: 1023px)").matches) setIsSidebarOpen(false);
-  }, []);
+  const { user, isLoading, logout } = useAuth();
+  const { notifications, isReady } = useExpenses();
+  const { theme, setTheme } = useTheme();
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
   const [isSettleUpOpen, setIsSettleUpOpen] = useState(false);
+  const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
-  const handleLogout = () => {
-    logout();
+  // The proxy already blocks signed-out visits; this covers a session that ends while the page is open.
+  useEffect(() => {
+    if (!isLoading && !user) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+  }, [isLoading, user, router, pathname]);
+
+  const handleLogout = async () => {
+    await logout();
     router.push("/login");
   };
 
+  const themeItems = [
+    { value: "light" as const, label: "Light", icon: Sun },
+    { value: "dark" as const, label: "Dark", icon: Moon },
+    { value: "system" as const, label: "Match system", icon: Monitor },
+  ];
+
+  const accountMenu = (
+    <DropdownMenuContent align="end" side="top" className="w-60">
+      <DropdownMenuLabel className="font-normal">
+        <span className="block font-semibold">{user?.name}</span>
+        <span className="block truncate text-xs text-muted-foreground">{user?.isDemo ? "Demo account" : user?.email}</span>
+      </DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem asChild>
+        <Link href="/account">
+          <Settings className="size-4" aria-hidden /> Account settings
+        </Link>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Appearance</DropdownMenuLabel>
+      {themeItems.map((t) => (
+        <DropdownMenuItem key={t.value} onClick={() => setTheme(t.value)}>
+          <t.icon className="size-4" aria-hidden /> {t.label}
+          {theme === t.value && <Check className="ml-auto size-4" aria-label="Selected" />}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={handleLogout}>
+        <LogOut className="size-4" aria-hidden /> {user?.isDemo ? "End demo" : "Log out"}
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
+
   return (
-    <div className="min-h-screen bg-background flex">
-      {/* Sidebar */}
-      <AnimatePresence mode="wait">
-        {isSidebarOpen && (
-          <motion.aside
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 280, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed left-0 top-0 h-screen bg-card border-r border-border z-40 flex flex-col"
-          >
-            {/* Logo */}
-            <div className="p-6 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#1D9C5A] flex items-center justify-center text-white">
-                <Wallet className="w-5 h-5" />
-              </div>
-              <span className="text-xl font-bold">Expensi</span>
-            </div>
+    <div className="min-h-dvh bg-background">
+      {/* Desktop sidebar: on the page ground, labelled, product named at the top. */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col px-4 pb-4 pt-6 lg:flex" aria-label="Main">
+        <Link href="/dashboard" className="flex items-center gap-2.5 rounded-full px-2 py-1" aria-label="Expensi overview">
+          <Logo className="size-8" />
+          <span className="text-lg font-bold tracking-[-0.02em]">Expensi</span>
+        </Link>
 
-            <ScrollArea className="flex-1 px-4">
-              {/* Balance Card */}
-              <div className="mb-6 p-4 bg-gradient-to-br from-[#1D9C5A] to-[#157A46] rounded-xl text-white">
-                <p className="text-sm opacity-90 mb-1">Total Balance</p>
-                <p className="text-2xl font-bold">
-                  {formatCurrency(balances.netBalance, balances.currency)}
-                </p>
-                <div className="mt-3 flex gap-4 text-sm">
-                  <div>
-                    <p className="opacity-75">You are owed</p>
-                    <p className="font-semibold">
-                      {formatCurrency(balances.totalOwed, balances.currency)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="opacity-75">You owe</p>
-                    <p className="font-semibold">
-                      {formatCurrency(balances.totalOwe, balances.currency)}
-                    </p>
-                  </div>
-                </div>
-              </div>
+        <div className="mt-6 grid gap-2">
+          <Button onClick={() => setIsAddExpenseOpen(true)} className="w-full justify-start" disabled={!isReady}>
+            <Plus className="size-4" aria-hidden /> Add an expense
+          </Button>
+          <Button variant="outline" onClick={() => setIsSettleUpOpen(true)} className="w-full justify-start" disabled={!isReady}>
+            <ArrowRightLeft className="size-4" aria-hidden /> Settle up
+          </Button>
+        </div>
 
-              {/* Quick Actions */}
-              <div className="grid grid-cols-2 gap-2 mb-6">
-                <Button
-                  onClick={() => setIsAddExpenseOpen(true)}
-                  className="bg-[#1D9C5A] hover:bg-[#157A46]"
-                >
-                  <Plus className="w-4 h-4 mr-1" />
-                  Add
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setIsSettleUpOpen(true)}
-                >
-                  Settle Up
-                </Button>
-              </div>
-
-              {/* Navigation */}
-              <nav className="space-y-1">
-                {navItems.map((item) => {
-                  const isActive = pathname === item.href;
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.name}
-                      href={item.href}
-                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
-                        isActive
-                          ? "bg-[#1D9C5A]/10 text-[#1D9C5A] font-medium"
-                          : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                      }`}
-                    >
-                      <Icon className="w-5 h-5" />
-                      <span>{item.name}</span>
-                      {item.name === "Activity" && unreadCount > 0 && (
-                        <Badge
-                          variant="destructive"
-                          className="ml-auto text-xs"
-                        >
-                          {unreadCount}
-                        </Badge>
-                      )}
-                    </Link>
-                  );
-                })}
-              </nav>
-            </ScrollArea>
-
-            {/* User Section */}
-            <div className="p-4 border-t border-border space-y-2">
-              {/* Theme Toggle */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    className="w-full justify-start gap-3 h-10"
-                  >
-                    {resolvedTheme === "dark" ? (
-                      <Moon className="w-4 h-4" />
-                    ) : (
-                      <Sun className="w-4 h-4" />
-                    )}
-                    <span className="flex-1 text-left">
-                      {theme === "system" ? "System" : resolvedTheme === "dark" ? "Dark" : "Light"}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-muted-foreground" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuLabel>Appearance</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setTheme("light")}>
-                    <Sun className="mr-2 h-4 w-4" />
-                    Light
-                    {theme === "light" && <span className="ml-auto">✓</span>}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setTheme("dark")}>
-                    <Moon className="mr-2 h-4 w-4" />
-                    Dark
-                    {theme === "dark" && <span className="ml-auto">✓</span>}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setTheme("system")}>
-                    <Monitor className="mr-2 h-4 w-4" />
-                    System
-                    {theme === "system" && <span className="ml-auto">✓</span>}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    className="w-full justify-start gap-3 h-auto py-3"
-                  >
-                    <Avatar className="w-9 h-9">
-                      <AvatarFallback className="bg-[#1D9C5A]/10 text-[#1D9C5A]">
-                        {user ? getInitials(user.name) : "?"}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="flex-1 text-left">
-                      <p className="text-sm font-medium">
-                        {user?.name || "User"}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {user?.email}
-                      </p>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-muted-foreground" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuLabel>My Account</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <Link href="/account">
-                      <Settings className="mr-2 h-4 w-4" />
-                      Settings
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleLogout}>
-                    <LogOut className="mr-2 h-4 w-4" />
-                    Log out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
-
-      {/* Main Content */}
-      <div
-        className={`flex-1 min-w-0 transition-all duration-300 ${
-          isSidebarOpen ? "ml-[280px]" : "ml-0"
-        }`}
-      >
-        {/* Header */}
-        <header className="sticky top-0 z-30 bg-background/80 backdrop-blur-md border-b border-border">
-          <div className="flex items-center justify-between h-16 px-6">
-            <div className="flex items-center gap-4">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              >
-                {isSidebarOpen ? (
-                  <X className="w-5 h-5" />
-                ) : (
-                  <Menu className="w-5 h-5" />
+        <nav className="mt-6 grid gap-0.5" aria-label="Sections">
+          {navItems.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex h-10 items-center gap-3 rounded-full px-3.5 text-[15px] transition-colors",
+                  active ? "bg-sidebar-accent font-semibold text-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
                 )}
-              </Button>
-              <h1 className="text-lg font-semibold">
-                {navItems.find((item) => item.href === pathname)?.name ||
-                  "Expensi"}
-              </h1>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsAddExpenseOpen(true)}
-                className="hidden sm:flex"
               >
-                <Plus className="w-4 h-4 mr-1" />
-                Add Expense
+                <item.icon className={cn("size-[18px]", active && "text-expensi")} strokeWidth={1.75} aria-hidden />
+                {item.name}
+                {item.href === "/activity" && unreadCount > 0 && (
+                  <span className="ml-auto rounded-full bg-tint px-2 text-xs font-semibold text-tint-ink" aria-label={`${unreadCount} unread`}>
+                    {unreadCount}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="mt-auto">
+          {user?.isDemo && (
+            <div className="mb-3 rounded-[16px] bg-tint p-4 text-tint-ink">
+              <p className="text-sm font-semibold">You are in a demo</p>
+              <p className="mt-1 text-sm">Sample data, gone in 24 hours. Keep it by creating an account.</p>
+              <Button size="sm" className="mt-3 w-full" onClick={() => setIsUpgradeOpen(true)}>
+                Keep my data
               </Button>
             </div>
-          </div>
-        </header>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex w-full items-center gap-3 rounded-full p-1.5 pr-3 text-left hover:bg-sidebar-accent/60" aria-label="Account and appearance">
+                <PersonAvatar id={user?.id ?? "me"} name={user?.name ?? "?"} size="sm" className="size-9" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">{user?.name ?? " "}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{user?.isDemo ? "Demo account" : user?.email}</span>
+                </span>
+                <MoreHorizontal className="size-4 text-muted-foreground" aria-hidden />
+              </button>
+            </DropdownMenuTrigger>
+            {accountMenu}
+          </DropdownMenu>
+        </div>
+      </aside>
 
-        {/* Page Content */}
-        <main className="p-6">{children}</main>
+      {/* Phone and tablet top bar. */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-background px-4 lg:hidden">
+        <Link href="/dashboard" className="flex items-center gap-2" aria-label="Expensi overview">
+          <Logo className="size-7" />
+          <span className="font-bold tracking-[-0.02em]">Expensi</span>
+        </Link>
+        <div className="flex items-center gap-1.5">
+          <Button size="sm" onClick={() => setIsAddExpenseOpen(true)} disabled={!isReady}>
+            <Plus className="size-4" aria-hidden /> Add
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="rounded-full p-0.5" aria-label="Account and appearance">
+                <PersonAvatar id={user?.id ?? "me"} name={user?.name ?? "?"} size="sm" className="size-9" />
+              </button>
+            </DropdownMenuTrigger>
+            {accountMenu}
+          </DropdownMenu>
+        </div>
+      </header>
+
+      <div className="lg:pl-[248px]">
+        {user?.isDemo && (
+          <div className="mx-4 mb-2 flex items-center justify-between gap-3 rounded-[16px] bg-tint px-4 py-3 text-sm text-tint-ink lg:hidden">
+            <span>Demo with sample data.</span>
+            <button className="font-semibold underline underline-offset-4" onClick={() => setIsUpgradeOpen(true)}>
+              Keep my data
+            </button>
+          </div>
+        )}
+        <main className="mx-auto max-w-[1240px] px-4 pb-28 pt-4 sm:px-6 lg:px-10 lg:pb-12 lg:pt-8">
+          {!user || !isReady ? (
+            <div role="status" className="grid gap-4" aria-label="Loading your data">
+              <div className="h-9 w-56 animate-pulse rounded-full bg-secondary" />
+              <div className="h-40 animate-pulse rounded-[20px] bg-card" />
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="h-64 animate-pulse rounded-[20px] bg-card" />
+                <div className="h-64 animate-pulse rounded-[20px] bg-card" />
+              </div>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
       </div>
 
-      {/* Modals */}
-      <AddExpenseModal
-        open={isAddExpenseOpen}
-        onOpenChange={setIsAddExpenseOpen}
-      />
-      <SettleUpModal open={isSettleUpOpen} onOpenChange={setIsSettleUpOpen} />
+      {/* Phone bottom bar: the four places used most, plus everything else in "More". */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
+        aria-label="Sections"
+      >
+        {PHONE_TABS.map((item) => {
+          const active = isActive(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              className={cn("flex h-16 flex-col items-center justify-center gap-1 text-xs font-semibold", active ? "text-expensi" : "text-muted-foreground")}
+            >
+              <item.icon className="size-5" strokeWidth={1.75} aria-hidden />
+              {item.name}
+            </Link>
+          );
+        })}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              className={cn(
+                "flex h-16 flex-col items-center justify-center gap-1 text-xs font-semibold",
+                navItems.slice(4).some((i) => isActive(i.href)) || isActive("/account") ? "text-expensi" : "text-muted-foreground",
+              )}
+            >
+              <MoreHorizontal className="size-5" aria-hidden />
+              More
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top" className="w-56">
+            <DropdownMenuItem onClick={() => setIsSettleUpOpen(true)}>
+              <ArrowRightLeft className="size-4" aria-hidden /> Settle up
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {navItems.slice(4).map((item) => (
+              <DropdownMenuItem key={item.href} asChild>
+                <Link href={item.href}>
+                  <item.icon className="size-4" aria-hidden /> {item.name}
+                  {item.href === "/activity" && unreadCount > 0 && <span className="ml-auto text-xs font-semibold text-expensi">{unreadCount} new</span>}
+                </Link>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem asChild>
+              <Link href="/account">
+                <Settings className="size-4" aria-hidden /> Account settings
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </nav>
 
-      {/* Keyboard Shortcuts */}
-      <KeyboardShortcuts
-        onAddExpense={() => setIsAddExpenseOpen(true)}
-        onSettleUp={() => setIsSettleUpOpen(true)}
-      />
+      {isReady && (
+        <>
+          <AddExpenseModal open={isAddExpenseOpen} onOpenChange={setIsAddExpenseOpen} />
+          <SettleUpModal open={isSettleUpOpen} onOpenChange={setIsSettleUpOpen} />
+        </>
+      )}
+      <UpgradeDemoModal open={isUpgradeOpen} onOpenChange={setIsUpgradeOpen} />
+      <KeyboardShortcuts onAddExpense={() => setIsAddExpenseOpen(true)} onSettleUp={() => setIsSettleUpOpen(true)} />
     </div>
   );
 }

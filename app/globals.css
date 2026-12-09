@@ -6,8 +6,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -37,15 +36,18 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
-  
-  /* Expensi Custom Colors */
+  --color-raised: var(--raised);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-tint: var(--tint);
+  --color-tint-ink: var(--tint-ink);
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 20px;
+  --radius-2xl: 20px;
+  --radius-3xl: 28px;
+
   --color-expensi: var(--expensi);
   --color-expensi-light: var(--expensi-light);
   --color-expensi-dark: var(--expensi-dark);
@@ -54,123 +56,174 @@
   --color-info: var(--info);
 }
 
+/*
+  Expensi tokens. One ground, white surfaces, one green.
+  --expensi is the action colour (white text on it passes 4.5:1); --expensi-light is the data hue.
+*/
 :root {
-  /* Base radius */
-  --radius: 0.75rem;
-  
-  /* Expensi Color Palette - Green theme like Splitwise */
-  --expensi: #1D9C5A;
-  --expensi-light: #2DB86B;
-  --expensi-dark: #157A46;
-  --success: #10B981;
-  --warning: #F59E0B;
-  --info: #3B82F6;
-  
-  /* Light Theme */
-  --background: #F8FAFC;
-  --foreground: #1E293B;
-  --card: #FFFFFF;
-  --card-foreground: #1E293B;
-  --popover: #FFFFFF;
-  --popover-foreground: #1E293B;
-  --primary: #1D9C5A;
-  --primary-foreground: #FFFFFF;
-  --secondary: #F1F5F9;
-  --secondary-foreground: #1E293B;
-  --muted: #F1F5F9;
-  --muted-foreground: #64748B;
-  --accent: #F1F5F9;
-  --accent-foreground: #1E293B;
-  --destructive: #EF4444;
-  --border: #E2E8F0;
-  --input: #E2E8F0;
-  --ring: #1D9C5A;
-  --chart-1: #1D9C5A;
-  --chart-2: #2DB86B;
-  --chart-3: #10B981;
-  --chart-4: #34D399;
-  --chart-5: #6EE7B7;
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #1E293B;
-  --sidebar-primary: #1D9C5A;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #F1F5F9;
-  --sidebar-accent-foreground: #1E293B;
-  --sidebar-border: #E2E8F0;
-  --sidebar-ring: #1D9C5A;
+  --radius: 10px;
+
+  --expensi: #158048;
+  --expensi-light: #1d9c5a;
+  --expensi-dark: #0f6638;
+  --success: #158048;
+  --warning: #9a5b00;
+  --info: #1d5fbf;
+
+  --background: #f3f5f2;
+  --foreground: #121a15;
+  --card: #ffffff;
+  --card-foreground: #121a15;
+  --raised: #f7f8f6;
+  --popover: #ffffff;
+  --popover-foreground: #121a15;
+  --primary: #158048;
+  --primary-foreground: #ffffff;
+  --secondary: #e9ede8;
+  --secondary-foreground: #121a15;
+  --muted: #eef1ed;
+  --muted-foreground: #5b665f;
+  --accent: #eef1ed;
+  --accent-foreground: #121a15;
+  --destructive: #c0352b;
+  --border: #e2e7e1;
+  --input: #d9dfd8;
+  --ring: #158048;
+  --positive: #127a43;
+  --negative: #b3402a;
+  --tint: #ddf2e5;
+  --tint-ink: #0b4d2b;
+  --chart-1: #1d9c5a;
+  --chart-2: #1d5fbf;
+  --chart-3: #c7861a;
+  --chart-4: #c2455a;
+  --chart-5: #2b8f86;
+  --sidebar: #f3f5f2;
+  --sidebar-foreground: #121a15;
+  --sidebar-primary: #158048;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e4e9e3;
+  --sidebar-accent-foreground: #121a15;
+  --sidebar-border: #e2e7e1;
+  --sidebar-ring: #158048;
 }
 
 .dark {
-  --background: #0F172A;
-  --foreground: #F8FAFC;
-  --card: #1E293B;
-  --card-foreground: #F8FAFC;
-  --popover: #1E293B;
-  --popover-foreground: #F8FAFC;
-  --primary: #2DB86B;
-  --primary-foreground: #FFFFFF;
-  --secondary: #334155;
-  --secondary-foreground: #F8FAFC;
-  --muted: #334155;
-  --muted-foreground: #94A3B8;
-  --accent: #334155;
-  --accent-foreground: #F8FAFC;
-  --destructive: #EF4444;
-  --border: #334155;
-  --input: #334155;
-  --ring: #2DB86B;
-  --chart-1: #2DB86B;
-  --chart-2: #34D399;
-  --chart-3: #6EE7B7;
-  --chart-4: #A7F3D0;
-  --chart-5: #D1FAE5;
-  --sidebar: #1E293B;
-  --sidebar-foreground: #F8FAFC;
-  --sidebar-primary: #2DB86B;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #334155;
-  --sidebar-accent-foreground: #F8FAFC;
-  --sidebar-border: #334155;
-  --sidebar-ring: #2DB86B;
+  --expensi: #2fbf73;
+  --expensi-light: #3fd486;
+  --expensi-dark: #23a862;
+  --success: #3fd486;
+  --warning: #f0b44c;
+  --info: #7fb0ff;
+
+  --background: #0d1210;
+  --foreground: #eef3ef;
+  --card: #151b18;
+  --card-foreground: #eef3ef;
+  --raised: #1b2320;
+  --popover: #1b2320;
+  --popover-foreground: #eef3ef;
+  --primary: #2fbf73;
+  --primary-foreground: #06140c;
+  --secondary: #222b27;
+  --secondary-foreground: #eef3ef;
+  --muted: #1d2521;
+  --muted-foreground: #9aa8a0;
+  --accent: #222b27;
+  --accent-foreground: #eef3ef;
+  --destructive: #ef6b5f;
+  --border: #232c28;
+  --input: #2c3732;
+  --ring: #2fbf73;
+  --positive: #4fd890;
+  --negative: #ff8a70;
+  --tint: #173323;
+  --tint-ink: #9ae8bc;
+  --chart-1: #3fd486;
+  --chart-2: #7fb0ff;
+  --chart-3: #f0b44c;
+  --chart-4: #ff8a9b;
+  --chart-5: #5ccfc3;
+  --sidebar: #0d1210;
+  --sidebar-foreground: #eef3ef;
+  --sidebar-primary: #2fbf73;
+  --sidebar-primary-foreground: #06140c;
+  --sidebar-accent: #1d2521;
+  --sidebar-accent-foreground: #eef3ef;
+  --sidebar-border: #232c28;
+  --sidebar-ring: #2fbf73;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "ss01";
+  }
+  /* Money and counts line up digit for digit everywhere. */
+  .tabular,
+  table,
+  [data-money] {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--tint);
+    color: var(--tint-ink);
   }
 }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* Landing entrances: armed only after the script runs, so content never hides without it. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-reveal-armed] [data-reveal] {
+    opacity: 0;
+    transform: translateY(24px);
+    transition:
+      opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  [data-reveal-armed][data-reveal-in] [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
+  [data-reveal-in] [data-reveal]:nth-child(2) { transition-delay: 80ms; }
+  [data-reveal-in] [data-reveal]:nth-child(3) { transition-delay: 160ms; }
+  [data-reveal-in] [data-reveal]:nth-child(4) { transition-delay: 240ms; }
+  [data-reveal-in] [data-reveal]:nth-child(5) { transition-delay: 320ms; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
-  border-radius: 4px;
+  background: var(--input);
+  border-radius: 10px;
+  border: 3px solid var(--background);
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: #475569;
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #64748B;
-}
-
-/* Animation utilities */
 @keyframes fadeIn {
   from {
     opacity: 0;
@@ -179,7 +232,6 @@
     opacity: 1;
   }
 }
-
 @keyframes slideIn {
   from {
     opacity: 0;
@@ -190,7 +242,6 @@
     transform: translateY(0);
   }
 }
-
 @keyframes slideInRight {
   from {
     opacity: 0;
@@ -201,16 +252,12 @@
     transform: translateX(0);
   }
 }
-
 .animate-fade-in {
   animation: fadeIn 0.3s ease-out;
 }
-
 .animate-slide-in {
   animation: slideIn 0.3s ease-out;
 }
-
 .animate-slide-in-right {
   animation: slideInRight 0.3s ease-out;
 }
-

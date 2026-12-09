@@ -1,14 +1,17 @@
 import type { Metadata, Viewport } from "next";
+import { Manrope } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "../contexts/AuthContext";
 import { ExpenseProvider } from "../contexts/ExpenseContext";
 import { ThemeProvider } from "../components/expensi/ThemeProvider";
 import { ToastProvider } from "../components/expensi/ToastProvider";
 
+const manrope = Manrope({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-manrope", display: "swap" });
+
 export const metadata: Metadata = {
-  title: "Expensi - Split Bills & Track Expenses",
-  description: "Easily split bills, track expenses, and settle up with friends, roommates, and groups.",
-  keywords: ["expense tracker", "bill splitting", "splitwise alternative", "group expenses", "shared bills"],
+  title: "Expensi: split bills and settle up",
+  description: "Split shared bills with flatmates, trips and friends, see who owes whom, and settle up in the fewest payments.",
+  keywords: ["expense splitting", "bill splitting", "group expenses", "shared bills", "settle up"],
 };
 
 export const viewport: Viewport = {
@@ -16,8 +19,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#1D9C5A" },
-    { media: "(prefers-color-scheme: dark)", color: "#0F172A" },
+    { media: "(prefers-color-scheme: light)", color: "#f3f5f2" },
+    { media: "(prefers-color-scheme: dark)", color: "#0d1210" },
   ],
 };
 
@@ -27,14 +30,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className="antialiased min-h-screen bg-background">
+    <html lang="en" suppressHydrationWarning className={manrope.variable}>
+      <body className="min-h-screen bg-background font-sans antialiased">
         <ThemeProvider>
           <ToastProvider>
             <AuthProvider>
-              <ExpenseProvider>
-                {children}
-              </ExpenseProvider>
+              <ExpenseProvider>{children}</ExpenseProvider>
             </AuthProvider>
           </ToastProvider>
         </ThemeProvider>

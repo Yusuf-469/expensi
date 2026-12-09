@@ -1,54 +1,69 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((prev: T) => T)) => void] {
-  // Get stored value or use initial value
-  const readValue = useCallback((): T => {
-    if (typeof window === 'undefined') {
-      return initialValue;
-    }
+/**
+ * State persisted to localStorage under `key`. With a null key nothing is read or written
+ * (used before the signed-in user is known). Reads happen after mount, so server and client
+ * render the same first frame.
+ */
+export function useLocalStorage<T>(key: string | null, initialValue: T): [T, (value: T | ((prev: T) => T)) => void, boolean] {
+  const initial = useRef(initialValue);
+  const [state, setState] = useState<{ key: string | null; value: T; loaded: boolean }>({
+    key: null,
+    value: initialValue,
+    loaded: false,
+  });
 
-    try {
-      const item = window.localStorage.getItem(key);
-      return item ? (JSON.parse(item) as T) : initialValue;
-    } catch (error) {
-      console.warn(`Error reading localStorage key "${key}":`, error);
-      return initialValue;
-    }
-  }, [initialValue, key]);
-
-  const [storedValue, setStoredValue] = useState<T>(readValue);
-
-  // Return a wrapped version of useState's setter function that persists the new value to localStorage
-  const setValue = useCallback((value: T | ((prev: T) => T)) => {
-    try {
-      // Allow value to be a function so we have same API as useState
-      const valueToStore = value instanceof Function ? value(storedValue) : value;
-      
-      // Save to state
-      setStoredValue(valueToStore);
-      
-      // Save to localStorage
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(key, JSON.stringify(valueToStore));
-      }
-    } catch (error) {
-      console.warn(`Error setting localStorage key "${key}":`, error);
-    }
-  }, [key, storedValue]);
-
-  // Listen for changes in other tabs/windows
+  // Load whenever the key changes (a different user signs in).
   useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === key && event.newValue) {
-        setStoredValue(JSON.parse(event.newValue));
-      }
-    };
-
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+    if (!key) {
+      setState({ key: null, value: initial.current, loaded: false });
+      return;
+    }
+    let value = initial.current;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw) value = JSON.parse(raw) as T;
+    } catch {
+      // Corrupt entry: fall back to the initial value rather than crashing the app.
+    }
+    setState({ key, value, loaded: true });
   }, [key]);
 
-  return [storedValue, setValue];
+  const setValue = useCallback(
+    (value: T | ((prev: T) => T)) => {
+      setState((prev) => {
+        const next = value instanceof Function ? value(prev.value) : value;
+        if (prev.key) {
+          try {
+            window.localStorage.setItem(prev.key, JSON.stringify(next));
+          } catch {
+            // Storage full or blocked: keep the in-memory value so the user loses nothing this session.
+          }
+        }
+        return { ...prev, value: next };
+      });
+    },
+    [],
+  );
+
+  // Keep other tabs in step.
+  useEffect(() => {
+    if (!key) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key) return;
+      try {
+        const value = event.newValue ? (JSON.parse(event.newValue) as T) : initial.current;
+        setState((prev) => (prev.key === key ? { ...prev, value } : prev));
+      } catch {
+        // ignore malformed writes from elsewhere
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [key]);
+
+  const loaded = state.loaded && state.key === key;
+  return [loaded ? state.value : initial.current, setValue, loaded];
 }

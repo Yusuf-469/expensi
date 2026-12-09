@@ -1,428 +1,237 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { motion } from "framer-motion";
-import {
-  Search,
-  Filter,
-  Receipt,
-  Calendar,
-  Tag,
-  Users,
-  ArrowUpDown,
-  X,
-} from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useMemo, useState } from "react";
+import { Download, Plus, Search, X } from "lucide-react";
+import { AppLayout } from "@/components/expensi/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { AppLayout } from "@/components/expensi/AppLayout";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CategoryChip, EmptyNote, Money, PageHeader, PersonAvatar } from "@/components/expensi/Bits";
+import { AddExpenseModal } from "@/components/expensi/modals/AddExpenseModal";
+import { ExpenseDetailDialog } from "@/components/expensi/modals/ExpenseDetailDialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { useExpenses } from "@/contexts/ExpenseContext";
-import {
-  formatCurrency,
-  formatDate,
-  formatRelativeDate,
-  getInitials,
-} from "@/lib/utils";
-import { CATEGORIES, Category } from "@/types";
+import { CATEGORIES, type Category, type Expense } from "@/types";
+import { formatDate, formatMoneyShort } from "@/lib/utils";
 
 export default function ExpensesPage() {
-  const { user } = useAuth();
-  const { expenses, friends, groups } = useExpenses();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<Category | "all">(
-    "all"
-  );
-  const [selectedFriend, setSelectedFriend] = useState<string>("all");
-  const [selectedGroup, setSelectedGroup] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<"date" | "amount">("date");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const [selectedExpense, setSelectedExpense] = useState<string | null>(null);
-
-  // Filter and sort expenses
-  const filteredExpenses = useMemo(() => {
-    let result = [...expenses];
-
-    // Search filter
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter(
-        (e) =>
-          e.description.toLowerCase().includes(query) ||
-          e.category.toLowerCase().includes(query)
-      );
-    }
-
-    // Category filter
-    if (selectedCategory !== "all") {
-      result = result.filter((e) => e.category === selectedCategory);
-    }
-
-    // Friend filter
-    if (selectedFriend !== "all") {
-      result = result.filter(
-        (e) =>
-          e.paidBy === selectedFriend ||
-          e.splits.some((s) => s.userId === selectedFriend)
-      );
-    }
-
-    // Group filter
-    if (selectedGroup !== "all") {
-      result = result.filter((e) => e.groupId === selectedGroup);
-    }
-
-    // Sort
-    result.sort((a, b) => {
-      if (sortBy === "date") {
-        return sortOrder === "desc"
-          ? new Date(b.date).getTime() - new Date(a.date).getTime()
-          : new Date(a.date).getTime() - new Date(b.date).getTime();
-      } else {
-        return sortOrder === "desc"
-          ? b.amount - a.amount
-          : a.amount - b.amount;
-      }
-    });
-
-    return result;
-  }, [
-    expenses,
-    searchQuery,
-    selectedCategory,
-    selectedFriend,
-    selectedGroup,
-    sortBy,
-    sortOrder,
-  ]);
-
-  // Get selected expense details
-  const expenseDetails = selectedExpense
-    ? expenses.find((e) => e.id === selectedExpense)
-    : null;
-
-  // Get category color
-  const getCategoryColor = (category: string) => {
-    return CATEGORIES.find((c) => c.name === category)?.color || "#6B7280";
-  };
-
-  // Get user name
-  const getUserName = (userId: string) => {
-    if (userId === user?.id) return "You";
-    const friend = friends.find((f) => f.friendId === userId);
-    return friend?.friend.name || "Unknown";
-  };
-
-  const clearFilters = () => {
-    setSearchQuery("");
-    setSelectedCategory("all");
-    setSelectedFriend("all");
-    setSelectedGroup("all");
-  };
-
-  const hasFilters =
-    searchQuery ||
-    selectedCategory !== "all" ||
-    selectedFriend !== "all" ||
-    selectedGroup !== "all";
-
   return (
     <AppLayout>
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold">Expenses</h1>
-            <p className="text-muted-foreground">
-              {filteredExpenses.length} expense
-              {filteredExpenses.length !== 1 ? "s" : ""}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
-            >
-              <ArrowUpDown className="w-4 h-4 mr-1" />
-              {sortOrder === "desc" ? "Newest" : "Oldest"}
-            </Button>
-          </div>
+      <ExpensesScreen />
+    </AppLayout>
+  );
+}
+
+type Sort = "newest" | "oldest" | "largest" | "smallest";
+
+function csvCell(v: string | number) {
+  const s = String(v);
+  // Quote everything and neutralise spreadsheet formulas.
+  return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+}
+
+function ExpensesScreen() {
+  const { user } = useAuth();
+  const { expenses, friends, groups, getUserName } = useExpenses();
+  const me = user!;
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<Category | "all">("all");
+  const [person, setPerson] = useState("all");
+  const [group, setGroup] = useState("all");
+  const [sort, setSort] = useState<Sort>("newest");
+  const [addOpen, setAddOpen] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = expenses.filter(
+      (e) =>
+        (!q || e.description.toLowerCase().includes(q) || e.notes?.toLowerCase().includes(q)) &&
+        (category === "all" || e.category === category) &&
+        (person === "all" || e.paidBy === person || e.splits.some((s) => s.userId === person)) &&
+        (group === "all" || (group === "none" ? !e.groupId : e.groupId === group)),
+    );
+    const cmp: Record<Sort, (a: Expense, b: Expense) => number> = {
+      newest: (a, b) => b.date.localeCompare(a.date),
+      oldest: (a, b) => a.date.localeCompare(b.date),
+      largest: (a, b) => b.amount - a.amount,
+      smallest: (a, b) => a.amount - b.amount,
+    };
+    return list.sort(cmp[sort]);
+  }, [expenses, query, category, person, group, sort]);
+
+  const myShare = (e: Expense) => e.splits.find((s) => s.userId === me.id)?.amount ?? 0;
+  const lent = (e: Expense) => (e.paidBy === me.id ? e.amount - myShare(e) : -myShare(e));
+  const totalShare = rows.reduce((s, e) => s + myShare(e), 0);
+  const filtered = query || category !== "all" || person !== "all" || group !== "all";
+  const groupName = (id?: string) => groups.find((g) => g.id === id)?.name;
+
+  const clear = () => {
+    setQuery("");
+    setCategory("all");
+    setPerson("all");
+    setGroup("all");
+  };
+
+  const exportCsv = () => {
+    const header = ["Date", "Description", "Category", "Group", "Paid by", "Amount", "Currency", "Your share"];
+    const lines = rows.map((e) =>
+      [e.date.slice(0, 10), e.description, e.category, groupName(e.groupId) ?? "", getUserName(e.paidBy), e.amount.toFixed(2), e.currency, myShare(e).toFixed(2)]
+        .map(csvCell)
+        .join(","),
+    );
+    const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement("a"), { href: url, download: `expensi-expenses-${new Date().toISOString().slice(0, 10)}.csv` });
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Expenses"
+        finding={
+          expenses.length === 0
+            ? "Every shared bill you add lands here."
+            : `${rows.length} ${rows.length === 1 ? "expense" : "expenses"}${filtered ? " match" : ""}. Your share of them is ${formatMoneyShort(totalShare, me.defaultCurrency)}.`
+        }
+      >
+        <Button variant="outline" onClick={exportCsv} disabled={rows.length === 0}>
+          <Download className="size-4" aria-hidden /> Export CSV
+        </Button>
+        <Button onClick={() => setAddOpen(true)}>
+          <Plus className="size-4" aria-hidden /> Add an expense
+        </Button>
+      </PageHeader>
+
+      <div className="mb-4 grid gap-2 rounded-[20px] bg-card p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_150px_170px_170px_150px_auto]">
+        <div className="relative sm:col-span-2 lg:col-span-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input aria-label="Search expenses" placeholder="Search descriptions and notes" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-10" />
         </div>
-
-        {/* Filters */}
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex flex-col lg:flex-row gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search expenses..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Select
-                  value={selectedCategory}
-                  onValueChange={(v) =>
-                    setSelectedCategory(v as Category | "all")
-                  }
-                >
-                  <SelectTrigger className="w-[140px]">
-                    <Tag className="w-4 h-4 mr-2" />
-                    <SelectValue placeholder="Category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Categories</SelectItem>
-                    {CATEGORIES.map((cat) => (
-                      <SelectItem key={cat.name} value={cat.name}>
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="w-2 h-2 rounded-full"
-                            style={{ backgroundColor: cat.color }}
-                          />
-                          {cat.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <Select
-                  value={selectedFriend}
-                  onValueChange={setSelectedFriend}
-                >
-                  <SelectTrigger className="w-[140px]">
-                    <Users className="w-4 h-4 mr-2" />
-                    <SelectValue placeholder="Friend" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Friends</SelectItem>
-                    {friends.map((friend) => (
-                      <SelectItem key={friend.friendId} value={friend.friendId}>
-                        {friend.friend.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <Select value={selectedGroup} onValueChange={setSelectedGroup}>
-                  <SelectTrigger className="w-[140px]">
-                    <Filter className="w-4 h-4 mr-2" />
-                    <SelectValue placeholder="Group" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Groups</SelectItem>
-                    {groups.map((group) => (
-                      <SelectItem key={group.id} value={group.id}>
-                        {group.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                {hasFilters && (
-                  <Button variant="ghost" size="sm" onClick={clearFilters}>
-                    <X className="w-4 h-4 mr-1" />
-                    Clear
-                  </Button>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Expenses List */}
-        <div className="space-y-3">
-          {filteredExpenses.length === 0 ? (
-            <Card>
-              <CardContent className="p-12 text-center">
-                <Receipt className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-                <h3 className="text-lg font-medium mb-2">No expenses found</h3>
-                <p className="text-muted-foreground mb-4">
-                  {hasFilters
-                    ? "Try adjusting your filters"
-                    : "Add your first expense to get started"}
-                </p>
-                {hasFilters && (
-                  <Button variant="outline" onClick={clearFilters}>
-                    Clear Filters
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            filteredExpenses.map((expense) => (
-              <motion.div
-                key={expense.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                whileHover={{ scale: 1.01 }}
-                className="cursor-pointer"
-                onClick={() => setSelectedExpense(expense.id)}
-              >
-                <Card className="hover:shadow-md transition-shadow">
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-4">
-                      <div
-                        className="w-12 h-12 rounded-full flex items-center justify-center text-white font-medium"
-                        style={{
-                          backgroundColor: getCategoryColor(expense.category),
-                        }}
-                      >
-                        {expense.category[0]}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-medium truncate">
-                            {expense.description}
-                          </h3>
-                          {expense.groupId && (
-                            <Badge variant="secondary" className="text-xs">
-                              {
-                                groups.find((g) => g.id === expense.groupId)
-                                  ?.name
-                              }
-                            </Badge>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Calendar className="w-3 h-3" />
-                          {formatRelativeDate(expense.date)}
-                          <span>·</span>
-                          <span>{expense.category}</span>
-                          <span>·</span>
-                          <span>Paid by {getUserName(expense.paidBy)}</span>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold text-lg">
-                          {formatCurrency(expense.amount, expense.currency)}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {expense.splits.length} people
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            ))
-          )}
-        </div>
+        <Select value={category} onValueChange={(v) => setCategory(v as Category | "all")}>
+          <SelectTrigger aria-label="Category">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All categories</SelectItem>
+            {CATEGORIES.map((c) => (
+              <SelectItem key={c.name} value={c.name}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={person} onValueChange={setPerson}>
+          <SelectTrigger aria-label="Person">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Everyone</SelectItem>
+            {friends.map((f) => (
+              <SelectItem key={f.friendId} value={f.friendId}>
+                {f.friend.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={group} onValueChange={setGroup}>
+          <SelectTrigger aria-label="Group">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All groups</SelectItem>
+            <SelectItem value="none">Not in a group</SelectItem>
+            {groups.map((g) => (
+              <SelectItem key={g.id} value={g.id}>
+                {g.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
+          <SelectTrigger aria-label="Sort">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="newest">Newest first</SelectItem>
+            <SelectItem value="oldest">Oldest first</SelectItem>
+            <SelectItem value="largest">Largest first</SelectItem>
+            <SelectItem value="smallest">Smallest first</SelectItem>
+          </SelectContent>
+        </Select>
+        {filtered && (
+          <Button variant="ghost" onClick={clear} className="justify-self-start">
+            <X className="size-4" aria-hidden /> Clear
+          </Button>
+        )}
       </div>
 
-      {/* Expense Detail Dialog */}
-      <Dialog
-        open={!!selectedExpense}
-        onOpenChange={() => setSelectedExpense(null)}
-      >
-        <DialogContent className="sm:max-w-[500px]">
-          {expenseDetails && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm"
-                    style={{
-                      backgroundColor: getCategoryColor(
-                        expenseDetails.category
-                      ),
-                    }}
-                  >
-                    {expenseDetails.category[0]}
-                  </div>
-                  {expenseDetails.description}
-                </DialogTitle>
-                <DialogDescription>
-                  {formatDate(expenseDetails.date)}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-4 bg-muted rounded-lg">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Total Amount</p>
-                    <p className="text-2xl font-bold">
-                      {formatCurrency(
-                        expenseDetails.amount,
-                        expenseDetails.currency
-                      )}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm text-muted-foreground">Category</p>
-                    <Badge
-                      style={{
-                        backgroundColor: getCategoryColor(
-                          expenseDetails.category
-                        ),
-                      }}
-                      className="text-white"
-                    >
-                      {expenseDetails.category}
-                    </Badge>
-                  </div>
-                </div>
-
-                <div>
-                  <h4 className="font-medium mb-3">Split Details</h4>
-                  <div className="space-y-2">
-                    {expenseDetails.splits.map((split) => (
-                      <div
-                        key={split.userId}
-                        className="flex items-center justify-between p-3 rounded-lg border"
+      <section className="rounded-[20px] bg-card p-2 sm:p-3" aria-label="Expense list">
+        {rows.length === 0 ? (
+          <div className="p-3">
+            {expenses.length === 0 ? (
+              <EmptyNote title="No expenses yet" action={<Button onClick={() => setAddOpen(true)}>Add your first expense</Button>}>
+                Add a bill you shared and Expensi splits it and keeps the balances.
+              </EmptyNote>
+            ) : (
+              <EmptyNote title="Nothing matches these filters" action={<Button variant="outline" onClick={clear}>Clear filters</Button>} />
+            )}
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground">
+              <tr>
+                <th scope="col" className="hidden px-3 py-2.5 font-medium md:table-cell">Date</th>
+                <th scope="col" className="px-3 py-2.5 font-medium">Expense</th>
+                <th scope="col" className="hidden px-3 py-2.5 font-medium lg:table-cell">Category</th>
+                <th scope="col" className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Amount</th>
+                <th scope="col" className="px-3 py-2.5 text-right font-medium">For you</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((e) => {
+                const l = lent(e);
+                return (
+                  <tr key={e.id} className="cursor-pointer rounded-[12px] hover:bg-raised" onClick={() => setOpenId(e.id)}>
+                    <td className="hidden whitespace-nowrap rounded-l-[12px] px-3 py-3 text-muted-foreground tabular-nums md:table-cell">{formatDate(e.date)}</td>
+                    <td className="w-full max-w-0 rounded-l-[12px] px-3 py-3 md:rounded-none">
+                      <button
+                        className="flex w-full min-w-0 items-center gap-3 text-left"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setOpenId(e.id);
+                        }}
                       >
-                        <div className="flex items-center gap-3">
-                          <Avatar className="w-8 h-8">
-                            <AvatarFallback className="bg-[#1D9C5A]/10 text-[#1D9C5A] text-xs">
-                              {getInitials(getUserName(split.userId))}
-                            </AvatarFallback>
-                          </Avatar>
-                          <span>{getUserName(split.userId)}</span>
-                        </div>
-                        <span className="font-medium">
-                          {formatCurrency(
-                            split.amount,
-                            expenseDetails.currency
-                          )}
+                        <PersonAvatar id={e.paidBy} name={getUserName(e.paidBy) === "You" ? me.name : getUserName(e.paidBy)} size="sm" className="size-8" />
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold">{e.description}</span>
+                          <span className="block truncate text-muted-foreground">
+                            {getUserName(e.paidBy)} paid{groupName(e.groupId) ? ` · ${groupName(e.groupId)}` : ""}
+                            <span className="md:hidden"> · {formatDate(e.date)}</span>
+                          </span>
                         </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                      </button>
+                    </td>
+                    <td className="hidden px-3 py-3 lg:table-cell">
+                      <CategoryChip category={e.category} />
+                    </td>
+                    <td className="hidden px-3 py-3 text-right font-medium tabular-nums sm:table-cell">{formatMoneyShort(e.amount, e.currency)}</td>
+                    <td className="whitespace-nowrap rounded-r-[12px] px-3 py-3 text-right">
+                      <Money amount={l} currency={e.currency} signed className="font-semibold" />
+                      <span className="block text-xs text-muted-foreground">{Math.abs(l) < 0.01 ? "not involved" : l > 0 ? "you lent" : "you borrowed"}</span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
 
-                {expenseDetails.notes && (
-                  <div>
-                    <h4 className="font-medium mb-2">Notes</h4>
-                    <p className="text-sm text-muted-foreground">
-                      {expenseDetails.notes}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-    </AppLayout>
+      <AddExpenseModal open={addOpen} onOpenChange={setAddOpen} />
+      <ExpenseDetailDialog expenseId={openId} onClose={() => setOpenId(null)} />
+    </>
   );
 }

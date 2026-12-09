@@ -1,225 +1,162 @@
 "use client";
 
-import { motion } from "framer-motion";
-import {
-  Receipt,
-  UserPlus,
-  HandCoins,
-  Users,
-  FolderOpen,
-  Check,
-  Trash2,
-} from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { useMemo, useState } from "react";
+import { X } from "lucide-react";
 import { AppLayout } from "@/components/expensi/AppLayout";
+import { Button } from "@/components/ui/button";
+import { EmptyNote, PageHeader, PersonAvatar } from "@/components/expensi/Bits";
+import { useAuth } from "@/contexts/AuthContext";
 import { useExpenses } from "@/contexts/ExpenseContext";
-import { formatCurrency, formatRelativeDate, getInitials } from "@/lib/utils";
-import { ActivityType } from "@/types";
-
-const activityIcons: Record<ActivityType, typeof Receipt> = {
-  expense_created: Receipt,
-  expense_updated: Receipt,
-  expense_deleted: Receipt,
-  settlement: HandCoins,
-  friend_added: UserPlus,
-  group_created: FolderOpen,
-  group_joined: Users,
-  comment: Receipt,
-};
-
-const activityColors: Record<ActivityType, string> = {
-  expense_created: "#1D9C5A",
-  expense_updated: "#3B82F6",
-  expense_deleted: "#EF4444",
-  settlement: "#8B5CF6",
-  friend_added: "#EC4899",
-  group_created: "#F97316",
-  group_joined: "#14B8A6",
-  comment: "#6B7280",
-};
+import type { ActivityType } from "@/types";
+import { cn, formatMoneyShort, formatRelativeDate } from "@/lib/utils";
 
 export default function ActivityPage() {
-  const { activities, notifications, markNotificationRead, markAllNotificationsRead, deleteNotification } =
-    useExpenses();
-
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
   return (
     <AppLayout>
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold">Activity</h1>
-            <p className="text-muted-foreground">
-              Track all your recent activities and notifications
-            </p>
-          </div>
-          {unreadCount > 0 && (
-            <Button variant="outline" onClick={markAllNotificationsRead}>
-              <Check className="w-4 h-4 mr-2" />
-              Mark all read
-            </Button>
-          )}
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          {/* Notifications */}
-          <div className="lg:col-span-1">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center justify-between">
-                  <span>Notifications</span>
-                  {unreadCount > 0 && (
-                    <Badge variant="destructive">{unreadCount} new</Badge>
-                  )}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ScrollArea className="h-[500px]">
-                  {notifications.length === 0 ? (
-                    <div className="text-center py-8 text-muted-foreground">
-                      <p>No notifications</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {notifications.map((notification) => (
-                        <motion.div
-                          key={notification.id}
-                          initial={{ opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          className={`p-3 rounded-lg border cursor-pointer transition-colors ${
-                            notification.read
-                              ? "bg-background"
-                              : "bg-[#1D9C5A]/5 border-[#1D9C5A]/20"
-                          }`}
-                          onClick={() => markNotificationRead(notification.id)}
-                        >
-                          <div className="flex items-start gap-3">
-                            <div
-                              className={`w-2 h-2 rounded-full mt-2 ${
-                                notification.read
-                                  ? "bg-gray-300"
-                                  : "bg-[#1D9C5A]"
-                              }`}
-                            />
-                            <div className="flex-1">
-                              <p className="font-medium text-sm">
-                                {notification.title}
-                              </p>
-                              <p className="text-sm text-muted-foreground">
-                                {notification.message}
-                              </p>
-                              <p className="text-xs text-muted-foreground mt-1">
-                                {formatRelativeDate(notification.createdAt)}
-                              </p>
-                            </div>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-6 w-6"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                deleteNotification(notification.id);
-                              }}
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </Button>
-                          </div>
-                        </motion.div>
-                      ))}
-                    </div>
-                  )}
-                </ScrollArea>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Activity Feed */}
-          <div className="lg:col-span-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Activity Feed</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ScrollArea className="h-[500px]">
-                  {activities.length === 0 ? (
-                    <div className="text-center py-12 text-muted-foreground">
-                      <div className="w-16 h-16 rounded-full bg-muted mx-auto mb-4 flex items-center justify-center">
-                        <span className="text-3xl">📋</span>
-                      </div>
-                      <h3 className="text-lg font-medium mb-2">
-                        No activity yet
-                      </h3>
-                      <p>Your recent activities will appear here</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {activities.map((activity, index) => {
-                        const Icon = activityIcons[activity.type];
-                        const color = activityColors[activity.type];
-
-                        return (
-                          <motion.div
-                            key={activity.id}
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: index * 0.05 }}
-                            className="flex items-start gap-4 p-4 rounded-lg hover:bg-accent transition-colors"
-                          >
-                            <div
-                              className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
-                              style={{ backgroundColor: color }}
-                            >
-                              <Icon className="w-5 h-5" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <Avatar className="w-6 h-6">
-                                  <AvatarFallback
-                                    className="text-xs"
-                                    style={{
-                                      backgroundColor: `${color}20`,
-                                      color: color,
-                                    }}
-                                  >
-                                    {getInitials(activity.user.name)}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <span className="font-medium">
-                                  {activity.user.name}
-                                </span>
-                                <span className="text-muted-foreground">
-                                  {activity.description}
-                                </span>
-                              </div>
-                              <p className="text-sm text-muted-foreground mt-1">
-                                {formatRelativeDate(activity.createdAt)}
-                              </p>
-                            </div>
-                            {activity.metadata?.amount && (
-                              <Badge variant="secondary" className="shrink-0">
-                                {formatCurrency(
-                                  activity.metadata.amount,
-                                  activity.metadata.currency || "USD"
-                                )}
-                              </Badge>
-                            )}
-                          </motion.div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </ScrollArea>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </div>
+      <ActivityScreen />
     </AppLayout>
+  );
+}
+
+const FILTERS: { value: "all" | "expenses" | "payments" | "people"; label: string; types: ActivityType[] | null }[] = [
+  { value: "all", label: "Everything", types: null },
+  { value: "expenses", label: "Expenses", types: ["expense_created", "expense_updated", "expense_deleted"] },
+  { value: "payments", label: "Payments", types: ["settlement"] },
+  { value: "people", label: "Friends and groups", types: ["friend_added", "group_created", "group_joined"] },
+];
+
+function dayLabel(iso: string) {
+  const r = formatRelativeDate(iso);
+  if (r === "Today" || r === "Yesterday") return r;
+  const d = new Date(iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: sameYear ? undefined : "numeric" });
+}
+
+function ActivityScreen() {
+  const { user } = useAuth();
+  const { activities, notifications, markNotificationRead, markAllNotificationsRead, deleteNotification, clearActivity } = useExpenses();
+  const me = user!;
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>("all");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const unread = notifications.filter((n) => !n.read);
+
+  const days = useMemo(() => {
+    const types = FILTERS.find((f) => f.value === filter)!.types;
+    const list = activities.filter((a) => !types || types.includes(a.type));
+    const out: { label: string; items: typeof list }[] = [];
+    for (const a of list) {
+      const label = dayLabel(a.createdAt);
+      const last = out[out.length - 1];
+      if (last?.label === label) last.items.push(a);
+      else out.push({ label, items: [a] });
+    }
+    return out;
+  }, [activities, filter]);
+
+  return (
+    <>
+      <PageHeader
+        title="Activity"
+        finding={unread.length ? `${unread.length} unread ${unread.length === 1 ? "notification" : "notifications"}.` : "Everything that happened in your groups and with your friends."}
+      >
+        {unread.length > 0 && (
+          <Button variant="outline" onClick={markAllNotificationsRead}>
+            Mark all as read
+          </Button>
+        )}
+        {activities.length > 0 &&
+          (confirmClear ? (
+            <>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  clearActivity();
+                  setConfirmClear(false);
+                }}
+              >
+                Clear history
+              </Button>
+              <Button variant="ghost" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button variant="ghost" onClick={() => setConfirmClear(true)}>
+              Clear history
+            </Button>
+          ))}
+      </PageHeader>
+
+      {notifications.length > 0 && (
+        <section className="mb-4 rounded-[20px] bg-card p-3 sm:p-4" aria-labelledby="notif-h">
+          <h2 id="notif-h" className="px-2 pb-2 pt-1 text-lg font-semibold">
+            Notifications
+          </h2>
+          <ul className="grid grid-cols-1 gap-1">
+            {notifications.slice(0, 8).map((n) => (
+              <li key={n.id} className={cn("flex min-h-14 items-center gap-3 rounded-[14px] px-3 py-2", !n.read && "bg-tint/60")}>
+                <span className={cn("size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-expensi")} aria-hidden />
+                <button className="min-w-0 flex-1 text-left text-sm" onClick={() => markNotificationRead(n.id)} aria-label={`${n.title}. ${n.message}${n.read ? "" : ". Mark as read"}`}>
+                  <span className="block font-semibold">{n.title}</span>
+                  <span className="block text-muted-foreground">
+                    {n.message} · {formatRelativeDate(n.createdAt)}
+                  </span>
+                </button>
+                <Button variant="ghost" size="icon-sm" onClick={() => deleteNotification(n.id)} aria-label={`Dismiss ${n.title}`}>
+                  <X className="size-4" aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Show">
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            role="radio"
+            aria-checked={filter === f.value}
+            onClick={() => setFilter(f.value)}
+            className={cn("h-10 shrink-0 rounded-full px-4 text-sm font-semibold", filter === f.value ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:text-foreground")}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {days.length === 0 ? (
+        <EmptyNote title={activities.length === 0 ? "Nothing has happened yet" : "Nothing of this kind yet"}>
+          Expenses, payments and new groups appear here as they happen.
+        </EmptyNote>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 rounded-[20px] bg-card p-3 sm:p-5">
+          {days.map((d) => (
+            <section key={d.label} aria-label={d.label}>
+              <h2 className="px-2 pb-1 text-sm font-semibold text-muted-foreground">{d.label}</h2>
+              <ul className="grid grid-cols-1 gap-1">
+                {d.items.map((a) => (
+                  <li key={a.id} className="flex min-h-14 items-center gap-3 px-2 py-1.5">
+                    <PersonAvatar id={a.userId} name={a.user.name} size="sm" className="size-9" />
+                    <span className="min-w-0 flex-1 text-sm">
+                      <span className="font-semibold">{a.userId === me.id ? "You" : a.user.name}</span> {a.description}
+                      <span className="block text-xs text-muted-foreground">
+                        {new Date(a.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
+                      </span>
+                    </span>
+                    {a.metadata?.amount !== undefined && (
+                      <span className={cn("text-sm font-semibold tabular-nums", a.type === "settlement" && "text-positive", a.type === "expense_deleted" && "text-muted-foreground line-through")}>
+                        {formatMoneyShort(a.metadata.amount, a.metadata.currency ?? me.defaultCurrency)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

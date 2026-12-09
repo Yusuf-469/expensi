@@ -1,577 +1,369 @@
 'use client';
 
-import React, { createContext, useContext, useCallback, useMemo } from 'react';
-import { 
-  Expense, 
-  Friend, 
-  Group, 
+import React, { createContext, useCallback, useContext, useMemo } from 'react';
+import type {
+  Activity,
+  ActivityType,
+  Expense,
+  Friend,
+  Group,
   GroupMember,
-  Activity, 
-  Settlement, 
-  Notification,
-  User,
-  SplitMember,
-  UserBalances,
-  Category,
   GroupType,
-  CurrencyCode,
+  Notification,
+  Settlement,
+  User,
+  UserBalances,
 } from '../types';
 import { useLocalStorage } from '../lib/hooks/useLocalStorage';
 import { generateId } from '../lib/utils';
+import { computeBalances } from '../lib/balances';
 import { useAuth } from './AuthContext';
 import { useToast } from '../components/expensi/ToastProvider';
 
 interface ExpenseContextType {
-  // Data
+  isReady: boolean;
   expenses: Expense[];
   friends: Friend[];
   groups: Group[];
   activities: Activity[];
   settlements: Settlement[];
   notifications: Notification[];
-  
-  // Computed
   balances: UserBalances;
-  
-  // Actions
+
   addExpense: (expense: Omit<Expense, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateExpense: (id: string, updates: Partial<Expense>) => void;
   deleteExpense: (id: string) => void;
-  
-  addFriend: (friendId: string, friendData: User) => void;
+
+  addFriend: (friend: User) => boolean;
   removeFriend: (friendId: string) => void;
-  acceptFriend: (friendId: string) => void;
-  
-  addGroup: (name: string, type: GroupType, members: string[]) => void;
-  updateGroup: (id: string, updates: Partial<Group>) => void;
+
+  addGroup: (name: string, type: GroupType, memberIds: string[]) => string | null;
+  updateGroup: (id: string, updates: Partial<Pick<Group, 'name' | 'type'>>) => void;
   deleteGroup: (id: string) => void;
-  addGroupMember: (groupId: string, userId: string, user: User) => void;
+  addGroupMember: (groupId: string, user: User) => void;
   removeGroupMember: (groupId: string, userId: string) => void;
-  
+
   addSettlement: (settlement: Omit<Settlement, 'id' | 'createdAt'>) => void;
-  
+
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   deleteNotification: (id: string) => void;
-  
+  clearActivity: () => void;
+
+  getUserName: (userId: string) => string;
   getFriendExpenses: (friendId: string) => Expense[];
   getGroupExpenses: (groupId: string) => Expense[];
   getFriendBalance: (friendId: string) => number;
   getGroupBalance: (groupId: string) => number;
+  getGroupMemberBalances: (groupId: string) => Record<string, number>;
 }
 
 const ExpenseContext = createContext<ExpenseContextType | undefined>(undefined);
 
-// Demo data
-const DEMO_EXPENSES: Expense[] = [
-  {
-    id: 'exp-1',
-    description: 'Dinner at Italian Place',
-    amount: 85.50,
-    currency: 'USD',
-    category: 'Food',
-    paidBy: 'user-1',
-    splitMethod: 'equal',
-    splits: [
-      { userId: 'user-1', amount: 28.50 },
-      { userId: 'user-2', amount: 28.50 },
-      { userId: 'user-3', amount: 28.50 },
-    ],
-    date: new Date(Date.now() - 86400000 * 2).toISOString(),
-    createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-    updatedAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-    isRecurring: false,
-  },
-  {
-    id: 'exp-2',
-    description: 'Uber to Airport',
-    amount: 45.00,
-    currency: 'USD',
-    category: 'Travel',
-    paidBy: 'user-2',
-    splitMethod: 'equal',
-    splits: [
-      { userId: 'user-1', amount: 22.50 },
-      { userId: 'user-2', amount: 22.50 },
-    ],
-    date: new Date(Date.now() - 86400000 * 5).toISOString(),
-    createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-    updatedAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-    isRecurring: false,
-  },
-  {
-    id: 'exp-3',
-    description: 'Monthly Rent',
-    amount: 1200.00,
-    currency: 'USD',
-    category: 'Rent',
-    paidBy: 'user-1',
-    splitMethod: 'equal',
-    splits: [
-      { userId: 'user-1', amount: 600.00 },
-      { userId: 'user-2', amount: 600.00 },
-    ],
-    groupId: 'group-1',
-    date: new Date(Date.now() - 86400000 * 10).toISOString(),
-    createdAt: new Date(Date.now() - 86400000 * 10).toISOString(),
-    updatedAt: new Date(Date.now() - 86400000 * 10).toISOString(),
-    isRecurring: true,
-    recurringFrequency: 'monthly',
-  },
-];
-
-const DEMO_FRIENDS: Friend[] = [
-  {
-    id: 'friend-1',
-    userId: 'user-1',
-    friendId: 'user-2',
-    friend: {
-      id: 'user-2',
-      name: 'Jane Smith',
-      email: 'jane@example.com',
-      avatar: '',
-      defaultCurrency: 'USD',
-      createdAt: new Date().toISOString(),
-    },
-    balance: 6.00, // Jane owes John $6
-    status: 'accepted',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'friend-2',
-    userId: 'user-1',
-    friendId: 'user-3',
-    friend: {
-      id: 'user-3',
-      name: 'Mike Johnson',
-      email: 'mike@example.com',
-      avatar: '',
-      defaultCurrency: 'EUR',
-      createdAt: new Date().toISOString(),
-    },
-    balance: -28.50, // John owes Mike $28.50
-    status: 'accepted',
-    createdAt: new Date().toISOString(),
-  },
-];
-
-const DEMO_GROUPS: Group[] = [
-  {
-    id: 'group-1',
-    name: 'Apartment 4B',
-    type: 'Home',
-    createdBy: 'user-1',
-    members: [
-      {
-        userId: 'user-1',
-        user: {
-          id: 'user-1',
-          name: 'John Doe',
-          email: 'john@example.com',
-          avatar: '',
-          defaultCurrency: 'USD',
-          createdAt: new Date().toISOString(),
-        },
-        balance: 600,
-        joinedAt: new Date().toISOString(),
-      },
-      {
-        userId: 'user-2',
-        user: {
-          id: 'user-2',
-          name: 'Jane Smith',
-          email: 'jane@example.com',
-          avatar: '',
-          defaultCurrency: 'USD',
-          createdAt: new Date().toISOString(),
-        },
-        balance: -600,
-        joinedAt: new Date().toISOString(),
-      },
-    ],
-    totalExpenses: 1200,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-const DEMO_ACTIVITIES: Activity[] = [
-  {
-    id: 'act-1',
-    type: 'expense_created',
-    userId: 'user-1',
-    user: {
-      id: 'user-1',
-      name: 'John Doe',
-      email: 'john@example.com',
-      avatar: '',
-      defaultCurrency: 'USD',
-      createdAt: new Date().toISOString(),
-    },
-    description: 'added "Dinner at Italian Place"',
-    metadata: {
-      expenseId: 'exp-1',
-      amount: 85.50,
-      currency: 'USD',
-    },
-    createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-  },
-  {
-    id: 'act-2',
-    type: 'expense_created',
-    userId: 'user-2',
-    user: {
-      id: 'user-2',
-      name: 'Jane Smith',
-      email: 'jane@example.com',
-      avatar: '',
-      defaultCurrency: 'USD',
-      createdAt: new Date().toISOString(),
-    },
-    description: 'added "Uber to Airport"',
-    metadata: {
-      expenseId: 'exp-2',
-      amount: 45.00,
-      currency: 'USD',
-    },
-    createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-  },
-];
+const EMPTY: never[] = [];
+const round2 = (n: number) => Math.round(n * 100) / 100 + 0; // + 0 turns -0 into 0
 
 export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const { addToast } = useToast();
-  
-  const [expenses, setExpenses] = useLocalStorage<Expense[]>('expensi_expenses', DEMO_EXPENSES);
-  const [friends, setFriends] = useLocalStorage<Friend[]>('expensi_friends', DEMO_FRIENDS);
-  const [groups, setGroups] = useLocalStorage<Group[]>('expensi_groups', DEMO_GROUPS);
-  const [activities, setActivities] = useLocalStorage<Activity[]>('expensi_activities', DEMO_ACTIVITIES);
-  const [settlements, setSettlements] = useLocalStorage<Settlement[]>('expensi_settlements', []);
-  const [notifications, setNotifications] = useLocalStorage<Notification[]>('expensi_notifications', []);
+  const ns = user ? `expensi:${user.id}:` : null;
+  const k = (name: string) => (ns ? ns + name : null);
 
-  // Calculate balances
-  const balances = useMemo((): UserBalances => {
-    if (!user) {
-      return {
-        totalOwed: 0,
-        totalOwe: 0,
-        netBalance: 0,
-        currency: 'USD',
-        friendBalances: {},
-        groupBalances: {},
-      };
-    }
+  const [expenses, setExpenses, l1] = useLocalStorage<Expense[]>(k('expenses'), EMPTY);
+  const [friends, setFriends, l2] = useLocalStorage<Friend[]>(k('friends'), EMPTY);
+  const [groups, setGroups, l3] = useLocalStorage<Group[]>(k('groups'), EMPTY);
+  const [activities, setActivities, l4] = useLocalStorage<Activity[]>(k('activities'), EMPTY);
+  const [settlements, setSettlements, l5] = useLocalStorage<Settlement[]>(k('settlements'), EMPTY);
+  const [notifications, setNotifications, l6] = useLocalStorage<Notification[]>(k('notifications'), EMPTY);
+  const isReady = !!user && l1 && l2 && l3 && l4 && l5 && l6;
 
-    let totalOwed = 0;
-    let totalOwe = 0;
-    const friendBalances: Record<string, number> = {};
-    const groupBalances: Record<string, number> = {};
+  const balances = useMemo(
+    () => computeBalances(user?.id ?? '', user?.defaultCurrency ?? 'INR', expenses, settlements),
+    [expenses, settlements, user],
+  );
 
-    // Calculate from expenses
-    expenses.forEach(expense => {
-      const userSplit = expense.splits.find(s => s.userId === user.id);
-      
-      if (expense.paidBy === user.id) {
-        // User paid, others owe them
-        const othersOwe = expense.splits
-          .filter(s => s.userId !== user.id)
-          .reduce((sum, s) => sum + s.amount, 0);
-        totalOwed += othersOwe;
-        
-        // Track per friend
-        expense.splits
-          .filter(s => s.userId !== user.id)
-          .forEach(split => {
-            friendBalances[split.userId] = (friendBalances[split.userId] || 0) + split.amount;
-          });
-      } else if (userSplit) {
-        // Someone else paid, user owes them
-        totalOwe += userSplit.amount;
-        friendBalances[expense.paidBy] = (friendBalances[expense.paidBy] || 0) - userSplit.amount;
-      }
-      
-      // Track group balances
-      if (expense.groupId) {
-        if (expense.paidBy === user.id) {
-          const othersOwe = expense.splits
-            .filter(s => s.userId !== user.id)
-            .reduce((sum, s) => sum + s.amount, 0);
-          groupBalances[expense.groupId] = (groupBalances[expense.groupId] || 0) + othersOwe;
-        } else if (userSplit) {
-          groupBalances[expense.groupId] = (groupBalances[expense.groupId] || 0) - userSplit.amount;
-        }
-      }
-    });
+  const people = useMemo(() => {
+    const map = new Map<string, string>();
+    if (user) map.set(user.id, user.name);
+    friends.forEach((f) => map.set(f.friendId, f.friend.name));
+    groups.forEach((g) => g.members.forEach((m) => map.set(m.userId, m.user.name)));
+    return map;
+  }, [user, friends, groups]);
 
-    // Subtract settlements
-    settlements.forEach(settlement => {
-      if (settlement.fromUserId === user.id) {
-        totalOwe -= settlement.amount;
-        friendBalances[settlement.toUserId] = (friendBalances[settlement.toUserId] || 0) + settlement.amount;
-      } else if (settlement.toUserId === user.id) {
-        totalOwed -= settlement.amount;
-        friendBalances[settlement.fromUserId] = (friendBalances[settlement.fromUserId] || 0) - settlement.amount;
-      }
-    });
+  const getUserName = useCallback(
+    (id: string) => (user && id === user.id ? 'You' : people.get(id) ?? 'Former member'),
+    [people, user],
+  );
 
-    return {
-      totalOwed: Math.max(0, totalOwed),
-      totalOwe: Math.max(0, totalOwe),
-      netBalance: totalOwed - totalOwe,
-      currency: user.defaultCurrency,
-      friendBalances,
-      groupBalances,
-    };
-  }, [expenses, settlements, user]);
+  const log = useCallback(
+    (type: ActivityType, description: string, metadata?: Activity['metadata']) => {
+      if (!user) return;
+      setActivities((prev) => [
+        { id: generateId(), type, userId: user.id, user, description, metadata, createdAt: new Date().toISOString() },
+        ...prev,
+      ]);
+    },
+    [setActivities, user],
+  );
 
-  // Expense actions
-  const addExpense = useCallback((expenseData: Omit<Expense, 'id' | 'createdAt' | 'updatedAt'>) => {
-    const newExpense: Expense = {
-      ...expenseData,
-      id: generateId(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    
-    setExpenses(prev => [newExpense, ...prev]);
-    
-    // Show toast
-    addToast({
-      title: "Expense added",
-      description: `"${expenseData.description}" for ${expenseData.currency} ${expenseData.amount.toFixed(2)}`,
-      type: "success",
-    });
-    
-    // Add activity
-    if (user) {
-      const newActivity: Activity = {
-        id: generateId(),
-        type: 'expense_created',
-        userId: user.id,
-        user,
-        description: `added "${expenseData.description}"`,
-        metadata: {
-          expenseId: newExpense.id,
-          amount: expenseData.amount,
-          currency: expenseData.currency,
-        },
-        createdAt: new Date().toISOString(),
-      };
-      setActivities(prev => [newActivity, ...prev]);
-    }
-  }, [setExpenses, setActivities, user, addToast]);
+  const notify = useCallback(
+    (title: string, message: string, type: Notification['type'] = 'info') => {
+      if (!user) return;
+      setNotifications((prev) => [
+        { id: generateId(), userId: user.id, title, message, type, read: false, createdAt: new Date().toISOString() },
+        ...prev,
+      ]);
+    },
+    [setNotifications, user],
+  );
 
-  const updateExpense = useCallback((id: string, updates: Partial<Expense>) => {
-    setExpenses(prev => prev.map(e => 
-      e.id === id ? { ...e, ...updates, updatedAt: new Date().toISOString() } : e
-    ));
-  }, [setExpenses]);
+  const addExpense = useCallback(
+    (data: Omit<Expense, 'id' | 'createdAt' | 'updatedAt'>) => {
+      const now = new Date().toISOString();
+      const expense: Expense = { ...data, id: generateId(), createdAt: now, updatedAt: now };
+      setExpenses((prev) => [expense, ...prev]);
+      log('expense_created', `added "${data.description}"`, {
+        expenseId: expense.id,
+        groupId: data.groupId,
+        amount: data.amount,
+        currency: data.currency,
+      });
+      addToast({ title: 'Expense added', description: `"${data.description}" saved and split.`, type: 'success' });
+    },
+    [setExpenses, log, addToast],
+  );
 
-  const deleteExpense = useCallback((id: string) => {
-    setExpenses(prev => prev.filter(e => e.id !== id));
-  }, [setExpenses]);
-
-  // Friend actions
-  const addFriend = useCallback((friendId: string, friendData: User) => {
-    if (!user) return;
-    
-    const newFriend: Friend = {
-      id: generateId(),
-      userId: user.id,
-      friendId,
-      friend: friendData,
-      balance: 0,
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-    };
-    
-    setFriends(prev => [...prev, newFriend]);
-  }, [setFriends, user]);
-
-  const removeFriend = useCallback((friendId: string) => {
-    setFriends(prev => prev.filter(f => f.friendId !== friendId));
-  }, [setFriends]);
-
-  const acceptFriend = useCallback((friendId: string) => {
-    setFriends(prev => prev.map(f => 
-      f.friendId === friendId ? { ...f, status: 'accepted' } : f
-    ));
-  }, [setFriends]);
-
-  // Group actions
-  const addGroup = useCallback((name: string, type: GroupType, memberIds: string[]) => {
-    if (!user) return;
-    
-    const members: GroupMember[] = [{
-      userId: user.id,
-      user,
-      balance: 0,
-      joinedAt: new Date().toISOString(),
-    }];
-    
-    // Add other members
-    memberIds.forEach(id => {
-      const friend = friends.find(f => f.friendId === id);
-      if (friend) {
-        members.push({
-          userId: id,
-          user: friend.friend,
-          balance: 0,
-          joinedAt: new Date().toISOString(),
+  const updateExpense = useCallback(
+    (id: string, updates: Partial<Expense>) => {
+      const before = expenses.find((e) => e.id === id);
+      setExpenses((prev) => prev.map((e) => (e.id === id ? { ...e, ...updates, id, updatedAt: new Date().toISOString() } : e)));
+      if (before) {
+        log('expense_updated', `edited "${updates.description ?? before.description}"`, {
+          expenseId: id,
+          amount: updates.amount ?? before.amount,
+          currency: updates.currency ?? before.currency,
         });
       }
-    });
-    
-    const newGroup: Group = {
-      id: generateId(),
-      name,
-      type,
-      createdBy: user.id,
-      members,
-      totalExpenses: 0,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    
-    setGroups(prev => [...prev, newGroup]);
-  }, [setGroups, user, friends]);
+      addToast({ title: 'Expense updated', type: 'success' });
+    },
+    [expenses, setExpenses, log, addToast],
+  );
 
-  const updateGroup = useCallback((id: string, updates: Partial<Group>) => {
-    setGroups(prev => prev.map(g => 
-      g.id === id ? { ...g, ...updates, updatedAt: new Date().toISOString() } : g
-    ));
-  }, [setGroups]);
+  const deleteExpense = useCallback(
+    (id: string) => {
+      const before = expenses.find((e) => e.id === id);
+      setExpenses((prev) => prev.filter((e) => e.id !== id));
+      if (before) {
+        log('expense_deleted', `deleted "${before.description}"`, { amount: before.amount, currency: before.currency });
+        addToast({ title: 'Expense deleted', description: `"${before.description}" was removed.`, type: 'info' });
+      }
+    },
+    [expenses, setExpenses, log, addToast],
+  );
 
-  const deleteGroup = useCallback((id: string) => {
-    setGroups(prev => prev.filter(g => g.id !== id));
-  }, [setGroups]);
-
-  const addGroupMember = useCallback((groupId: string, userId: string, userData: User) => {
-    setGroups(prev => prev.map(g => {
-      if (g.id !== groupId) return g;
-      return {
-        ...g,
-        members: [...g.members, {
-          userId,
-          user: userData,
+  const addFriend = useCallback(
+    (friend: User) => {
+      if (!user || friend.id === user.id) return false;
+      if (friends.some((f) => f.friendId === friend.id || f.friend.email === friend.email)) return false;
+      setFriends((prev) => [
+        ...prev,
+        {
+          id: generateId(),
+          userId: user.id,
+          friendId: friend.id,
+          friend,
           balance: 0,
-          joinedAt: new Date().toISOString(),
-        }],
-        updatedAt: new Date().toISOString(),
-      };
-    }));
-  }, [setGroups]);
-
-  const removeGroupMember = useCallback((groupId: string, userId: string) => {
-    setGroups(prev => prev.map(g => {
-      if (g.id !== groupId) return g;
-      return {
-        ...g,
-        members: g.members.filter(m => m.userId !== userId),
-        updatedAt: new Date().toISOString(),
-      };
-    }));
-  }, [setGroups]);
-
-  // Settlement actions
-  const addSettlement = useCallback((settlementData: Omit<Settlement, 'id' | 'createdAt'>) => {
-    const newSettlement: Settlement = {
-      ...settlementData,
-      id: generateId(),
-      createdAt: new Date().toISOString(),
-    };
-    
-    setSettlements(prev => [...prev, newSettlement]);
-    
-    // Show toast
-    addToast({
-      title: "Payment recorded",
-      description: `Settled ${settlementData.currency} ${settlementData.amount.toFixed(2)}`,
-      type: "success",
-    });
-    
-    // Add activity
-    if (user) {
-      const newActivity: Activity = {
-        id: generateId(),
-        type: 'settlement',
-        userId: user.id,
-        user,
-        description: `settled up ${settlementData.amount} ${settlementData.currency}`,
-        metadata: {
-          amount: settlementData.amount,
-          currency: settlementData.currency,
+          status: 'accepted',
+          createdAt: new Date().toISOString(),
         },
-        createdAt: new Date().toISOString(),
-      };
-      setActivities(prev => [newActivity, ...prev]);
-    }
-  }, [setSettlements, setActivities, user, addToast]);
+      ]);
+      log('friend_added', `added ${friend.name} as a friend`, { friendId: friend.id });
+      addToast({ title: 'Friend added', description: `${friend.name} is in your friends list.`, type: 'success' });
+      return true;
+    },
+    [user, friends, setFriends, log, addToast],
+  );
 
-  // Notification actions
-  const markNotificationRead = useCallback((id: string) => {
-    setNotifications(prev => prev.map(n => 
-      n.id === id ? { ...n, read: true } : n
-    ));
-  }, [setNotifications]);
+  const removeFriend = useCallback(
+    (friendId: string) => {
+      const f = friends.find((x) => x.friendId === friendId);
+      setFriends((prev) => prev.filter((x) => x.friendId !== friendId));
+      if (f) addToast({ title: 'Friend removed', description: `${f.friend.name} was removed.`, type: 'info' });
+    },
+    [friends, setFriends, addToast],
+  );
 
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-  }, [setNotifications]);
+  const addGroup = useCallback(
+    (name: string, type: GroupType, memberIds: string[]) => {
+      if (!user) return null;
+      const now = new Date().toISOString();
+      const members: GroupMember[] = [
+        { userId: user.id, user, balance: 0, joinedAt: now },
+        ...friends
+          .filter((f) => memberIds.includes(f.friendId))
+          .map((f) => ({ userId: f.friendId, user: f.friend, balance: 0, joinedAt: now })),
+      ];
+      const group: Group = { id: generateId(), name, type, createdBy: user.id, members, totalExpenses: 0, createdAt: now, updatedAt: now };
+      setGroups((prev) => [...prev, group]);
+      log('group_created', `created the group "${name}"`, { groupId: group.id });
+      addToast({ title: 'Group created', description: `"${name}" with ${members.length} members.`, type: 'success' });
+      return group.id;
+    },
+    [user, friends, setGroups, log, addToast],
+  );
 
-  const deleteNotification = useCallback((id: string) => {
-    setNotifications(prev => prev.filter(n => n.id !== id));
-  }, [setNotifications]);
+  const updateGroup = useCallback(
+    (id: string, updates: Partial<Pick<Group, 'name' | 'type'>>) => {
+      setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, ...updates, updatedAt: new Date().toISOString() } : g)));
+      addToast({ title: 'Group updated', type: 'success' });
+    },
+    [setGroups, addToast],
+  );
 
-  // Helper functions
-  const getFriendExpenses = useCallback((friendId: string): Expense[] => {
-    if (!user) return [];
-    return expenses.filter(e => 
-      e.paidBy === friendId || e.splits.some(s => s.userId === friendId)
-    );
-  }, [expenses, user]);
+  const deleteGroup = useCallback(
+    (id: string) => {
+      const g = groups.find((x) => x.id === id);
+      setGroups((prev) => prev.filter((x) => x.id !== id));
+      // Its expenses and payments go with it, so the balances left behind stay correct.
+      setExpenses((prev) => prev.filter((e) => e.groupId !== id));
+      setSettlements((prev) => prev.filter((s) => s.groupId !== id));
+      if (g) addToast({ title: 'Group deleted', description: `"${g.name}" and its expenses were removed.`, type: 'info' });
+    },
+    [groups, setGroups, setExpenses, setSettlements, addToast],
+  );
 
-  const getGroupExpenses = useCallback((groupId: string): Expense[] => {
-    return expenses.filter(e => e.groupId === groupId);
-  }, [expenses]);
+  const addGroupMember = useCallback(
+    (groupId: string, member: User) => {
+      setGroups((prev) =>
+        prev.map((g) =>
+          g.id !== groupId || g.members.some((m) => m.userId === member.id)
+            ? g
+            : {
+                ...g,
+                members: [...g.members, { userId: member.id, user: member, balance: 0, joinedAt: new Date().toISOString() }],
+                updatedAt: new Date().toISOString(),
+              },
+        ),
+      );
+      log('group_joined', `added ${member.name} to a group`, { groupId });
+    },
+    [setGroups, log],
+  );
 
-  const getFriendBalance = useCallback((friendId: string): number => {
-    return balances.friendBalances[friendId] || 0;
-  }, [balances]);
+  const removeGroupMember = useCallback(
+    (groupId: string, userId: string) => {
+      setGroups((prev) =>
+        prev.map((g) =>
+          g.id === groupId ? { ...g, members: g.members.filter((m) => m.userId !== userId), updatedAt: new Date().toISOString() } : g,
+        ),
+      );
+    },
+    [setGroups],
+  );
 
-  const getGroupBalance = useCallback((groupId: string): number => {
-    return balances.groupBalances[groupId] || 0;
-  }, [balances]);
+  const addSettlement = useCallback(
+    (data: Omit<Settlement, 'id' | 'createdAt'>) => {
+      const settlement: Settlement = { ...data, id: generateId(), createdAt: new Date().toISOString() };
+      setSettlements((prev) => [settlement, ...prev]);
+      const other = data.fromUserId === user?.id ? data.toUserId : data.fromUserId;
+      const direction =
+        data.fromUserId === user?.id
+          ? `paid ${getUserName(other)}`
+          : data.toUserId === user?.id
+            ? `recorded a payment from ${getUserName(other)}`
+            : `recorded that ${getUserName(data.fromUserId)} paid ${getUserName(data.toUserId)}`;
+      log('settlement', direction, { amount: data.amount, currency: data.currency, groupId: data.groupId, friendId: other });
+      notify('Payment recorded', `${direction} via ${data.method}.`, 'success');
+      addToast({ title: 'Payment recorded', type: 'success' });
+    },
+    [setSettlements, user, getUserName, log, notify, addToast],
+  );
+
+  const markNotificationRead = useCallback(
+    (id: string) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n))),
+    [setNotifications],
+  );
+  const markAllNotificationsRead = useCallback(
+    () => setNotifications((prev) => prev.map((n) => ({ ...n, read: true }))),
+    [setNotifications],
+  );
+  const deleteNotification = useCallback(
+    (id: string) => setNotifications((prev) => prev.filter((n) => n.id !== id)),
+    [setNotifications],
+  );
+  const clearActivity = useCallback(() => {
+    setActivities([]);
+    setNotifications([]);
+  }, [setActivities, setNotifications]);
+
+  const getFriendExpenses = useCallback(
+    (friendId: string) =>
+      expenses.filter(
+        (e) =>
+          (e.paidBy === friendId && e.splits.some((s) => s.userId === user?.id)) ||
+          (e.paidBy === user?.id && e.splits.some((s) => s.userId === friendId)),
+      ),
+    [expenses, user],
+  );
+  const getGroupExpenses = useCallback((groupId: string) => expenses.filter((e) => e.groupId === groupId), [expenses]);
+  const getFriendBalance = useCallback((friendId: string) => balances.friendBalances[friendId] ?? 0, [balances]);
+  const getGroupBalance = useCallback((groupId: string) => balances.groupBalances[groupId] ?? 0, [balances]);
+
+  /** Each member's net position inside one group: paid for others minus own share, plus settlements. */
+  const getGroupMemberBalances = useCallback(
+    (groupId: string) => {
+      const out: Record<string, number> = {};
+      const add = (id: string, n: number) => (out[id] = round2((out[id] ?? 0) + n));
+      groups.find((g) => g.id === groupId)?.members.forEach((m) => (out[m.userId] = 0));
+      for (const e of expenses) {
+        if (e.groupId !== groupId) continue;
+        add(e.paidBy, e.amount);
+        e.splits.forEach((s) => add(s.userId, -s.amount));
+      }
+      for (const s of settlements) {
+        if (s.groupId !== groupId) continue;
+        add(s.fromUserId, s.amount);
+        add(s.toUserId, -s.amount);
+      }
+      return out;
+    },
+    [groups, expenses, settlements],
+  );
 
   return (
-    <ExpenseContext.Provider value={{
-      expenses,
-      friends,
-      groups,
-      activities,
-      settlements,
-      notifications,
-      balances,
-      addExpense,
-      updateExpense,
-      deleteExpense,
-      addFriend,
-      removeFriend,
-      acceptFriend,
-      addGroup,
-      updateGroup,
-      deleteGroup,
-      addGroupMember,
-      removeGroupMember,
-      addSettlement,
-      markNotificationRead,
-      markAllNotificationsRead,
-      deleteNotification,
-      getFriendExpenses,
-      getGroupExpenses,
-      getFriendBalance,
-      getGroupBalance,
-    }}>
+    <ExpenseContext.Provider
+      value={{
+        isReady,
+        expenses,
+        friends,
+        groups,
+        activities,
+        settlements,
+        notifications,
+        balances,
+        addExpense,
+        updateExpense,
+        deleteExpense,
+        addFriend,
+        removeFriend,
+        addGroup,
+        updateGroup,
+        deleteGroup,
+        addGroupMember,
+        removeGroupMember,
+        addSettlement,
+        markNotificationRead,
+        markAllNotificationsRead,
+        deleteNotification,
+        clearActivity,
+        getUserName,
+        getFriendExpenses,
+        getGroupExpenses,
+        getFriendBalance,
+        getGroupBalance,
+        getGroupMemberBalances,
+      }}
+    >
       {children}
     </ExpenseContext.Provider>
   );
