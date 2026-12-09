@@ -1,0 +1,6 @@
+.data
+.taste-skill
+graphify-out
+.env*
+.next
+node_modules
